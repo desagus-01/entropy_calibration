@@ -1,0 +1,40 @@
+.reveal { font-family: 'Arial', sans-serif; font-size: 26px; color: #172D42; }
+.reveal h1, .reveal h2, .reveal h3 { font-family: 'Arial', sans-serif; font-weight: 700; text-transform: none; color: #172D42; letter-spacing: -0.02em; }
+.reveal h1 { font-size: 1.85em; }
+.reveal h2 { font-size: 1.35em; border-bottom: 3px solid #00897B; padding-bottom: .14em; margin-bottom: .28em; }
+.reveal p { line-height: 1.18; margin: .3em 0; }
+.reveal ul { line-height: 1.18; margin: .18em 0 .32em 1.05em; }
+.reveal li { margin-bottom: .12em; }
+.reveal strong { color: #075e58; }
+.reveal .lead { font-size: 1.12em; font-weight: 600; margin: .45em 0; }
+.reveal .small-text { font-size: .66em; color: #536779; line-height: 1.2; }
+.reveal .dimension-strip { text-align: center; background: #eef5f4; border-left: 5px solid #00897B; padding: .4em; font-size: .82em; margin-top: .35em; }
+.reveal .columns { gap: .8em; }
+.reveal .columns .column { padding: 0 .08em; }
+.reveal pre { font-size: .48em; width: 100%; margin: .25em 0; box-shadow: none; }
+.reveal pre code { max-height: 220px; padding: .5em; }
+.reveal table { font-size: .72em; width: 100%; margin: .25em 0; }
+.reveal table th { color: #075e58; }
+.reveal table td, .reveal table th { padding: .18em .32em; }
+.reveal table.compact-table { font-size: .58em; }
+.reveal .demo-row { display: flex; gap: 1em; justify-content: space-between; font-size: .68em; padding: .35em; border-top: 1px solid #dbe5ea; border-bottom: 1px solid #dbe5ea; }
+.reveal .demo-row span:last-child { color: #075e58; }
+.reveal .cell { margin: 0; }
+.reveal .cell-output-display { margin: 0; }
+.reveal .cell-output-display > div { max-width: 100%; }
+.reveal .plotly-graph-div { margin: 0 auto; max-width: 100%; }
+.reveal .slide-number { font-size: 14px; }
+.reveal .math.display { margin: .18em 0; }
+
+/* Plotly emits a fixed-width wrapper by default. Keep it inside the slide and
+   let Plotly's responsive mode resize the graph when the viewport changes. */
+.reveal .cell-output-display > div[style*="width"] { width: min(100%, 1100px) !important; }
+.reveal .cell-output-display .plotly-graph-div { width: 100% !important; }
+.reveal .slides section { overflow-x: hidden; }
+/* Give the structure/evaluation example breathing room for projection. */
+.reveal .code-slide pre { font-size: .64em; margin: .25em 0; }
+.reveal .code-slide pre code { max-height: none; padding: .5em .65em; line-height: 1.35; }
+.reveal .code-slide .columns { gap: 1em; }
+.reveal .code-slide .column:first-child { width: 43% !important; }
+.reveal .code-slide .column:last-child { width: 55% !important; }
+

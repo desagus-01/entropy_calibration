@@ -1,0 +1,14 @@
+Method,Differentiation,Scaling,JIT,Runtime (ms),Runtime IQR (ms),Iterations,KL divergence,Moment residual,Success,Calibration achieved
+Custom Newton,Analytical,Raw,False,16.579957,0.9845,5,0.168328,3.254948e-14,True,True
+Custom Newton,Analytical,Raw,True,5.375489,0.376237,5,0.168328,3.254862e-14,True,True
+Custom Newton,Analytical,Standardized,True,5.65179,0.379116,5,0.168328,3.254818e-14,True,True
+trust-exact,AD,Raw,False,167.911533,13.277271,8,0.168328,2.383929e-09,True,True
+trust-exact,Analytical,Raw,False,29.977961,10.596934,8,0.168328,2.383929e-09,True,True
+trust-exact,AD,Raw,True,9.719858,0.260424,8,0.168328,2.383929e-09,True,True
+trust-exact,Analytical,Raw,True,7.081847,0.697011,8,0.168328,2.383929e-09,True,True
+trust-exact,Analytical,Standardized,True,4.409197,0.467103,5,0.168328,3.254948e-14,True,True
+BFGS,AD,Raw,False,1398.532534,48.360626,381,0.168328,9.41603e-09,True,True
+BFGS,Analytical,Raw,False,371.780497,9.156077,381,0.168328,9.123689e-09,True,True
+BFGS,AD,Raw,True,74.147746,3.250709,381,0.168328,9.41603e-09,True,True
+BFGS,Analytical,Raw,True,82.425444,1.20203,381,0.168328,9.123689e-09,True,True
+BFGS,AD,Standardized,True,4.941396,0.060558,23,0.168328,4.740144e-09,True,True

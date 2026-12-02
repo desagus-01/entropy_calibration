@@ -1,0 +1,13 @@
+k,Precision,Device,Moment residual,Normalization error,L1 vs CPU float64,L1 vs same-dtype CPU,Valid
+50,float32,cpu,4.94e-09,2.04e-07,3.17e-07,—,True
+50,float32,gpu,1.11e-08,1.01e-07,2.19e-07,2.74e-07,True
+50,float64,cpu,1.09e-08,0.0,0.0,—,True
+50,float64,gpu,1.09e-08,0.0,2.88e-16,2.88e-16,True
+200,float32,cpu,3.12e-08,1.46e-08,6.97e-07,—,True
+200,float32,gpu,3.74e-08,1.06e-07,7.05e-07,7.68e-07,True
+200,float64,cpu,3.71e-08,0.0,0.0,—,True
+200,float64,gpu,3.71e-08,2.22e-16,2.31e-15,2.31e-15,True
+469,float32,cpu,2.29e-08,1.55e-07,1.82e-06,—,True
+469,float32,gpu,2.14e-08,1.39e-08,1.22e-06,2.14e-06,True
+469,float64,cpu,2.03e-08,0.0,0.0,—,True
+469,float64,gpu,2.03e-08,0.0,4.99e-15,4.99e-15,True

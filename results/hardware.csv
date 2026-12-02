@@ -1,0 +1,13 @@
+k,Precision,Device,Runtime (ms),Runtime IQR (ms),Iterations,Runtime / iteration (ms),Valid
+50,float32,cpu,8.393,1.821,5.0,1.679,True
+50,float32,gpu,44.562,3.572,6.0,7.427,True
+50,float64,cpu,12.262,1.325,4.0,3.066,True
+50,float64,gpu,16.818,0.831,4.0,4.205,True
+200,float32,cpu,62.75,32.071,9.0,6.972,True
+200,float32,gpu,59.844,5.034,9.0,6.649,True
+200,float64,cpu,156.284,20.459,9.0,17.365,True
+200,float64,gpu,58.875,2.875,9.0,6.542,True
+469,float32,cpu,164.795,10.539,6.0,27.466,True
+469,float32,gpu,38.464,2.763,6.0,6.411,True
+469,float64,cpu,477.083,28.525,6.0,79.514,True
+469,float64,gpu,40.808,5.118,6.0,6.801,True

@@ -1,0 +1,5 @@
+Method,KL divergence,Moment residual,Normalization error,Minimum probability,Posterior difference
+CVXPY,0.08197,1.481481e-09,2.962962e-09,0.062094,0.0
+Custom Newton,0.08197,6.115689e-11,0.0,0.062094,5.169593e-07
+Trust-exact,0.08197,6.11568e-11,0.0,0.062094,5.169593e-07
+BFGS,0.08197,4.833778e-11,0.0,0.062094,5.170143e-07
