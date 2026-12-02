@@ -7,5 +7,12 @@ requires-python = ">=3.13"
 dependencies = [
     "jax>=0.12.1",
     "numpy>=2.5.5",
+    "qraft-quant>=0.1.0a1",
     "scipy>=1.18.1",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+    "jupyter>=1.1.1",
 ]
