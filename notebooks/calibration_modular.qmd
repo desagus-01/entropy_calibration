@@ -1,0 +1,1455 @@
+---
+title: "Entropy calibration: formulation and computation"
+format: html
+jupyter: python3
+---
+
+## 1. Motivation
+
+In scenario-based financial modelling, we may wish to incorporate additional information, such as expectations about asset returns or risk, into an existing probability distribution. Entropy calibration achieves this by adjusting scenario probabilities to satisfy prescribed moment constraints while minimizing their divergence from the original distribution.
+
+A direct approach is to solve this as a constrained convex optimization problem. However, as the number of scenarios increases, the dimensionality of the optimization problem grows accordingly.
+
+This project investigates whether exploiting the mathematical structure of entropy calibration through its dual formulation provides computational advantages. We are particularly interested in computational efficiency, numerical stability and the performance of different optimization algorithms.
+
+## 2. From the primal to the reduced dual
+
+Let $q\in\mathbb R^n$ denote the prior probability distribution, $B\in\mathbb R^{n\times k}$ the scenario feature matrix, and $m\in\mathbb R^k$ the target moments. We assume that $q_i>0$ and $\sum_i q_i=1$.
+
+The primal entropy calibration problem is
+
+$$
+\begin{aligned}
+\min_{p\geq0}\quad &
+D_{\mathrm{KL}}(p\|q)
+=\sum_{i=1}^n p_i\log\frac{p_i}{q_i}\\
+\text{subject to}\quad &
+B^\top p=m,\\
+&\mathbf{1}^\top p=1.
+\end{aligned}
+$$
+
+Following [Hainmueller (2012, Section 3.2)](https://doi.org/10.1093/pan/mpr025), we introduce Lagrange multipliers $\lambda\in\mathbb R^k$ for the moment constraints and $\alpha\in\mathbb R$ for normalization:
+
+$$
+\mathcal L(p,\lambda,\alpha)
+=
+D_{\mathrm{KL}}(p\|q)
++\lambda^\top(B^\top p-m)
++\alpha(\mathbf{1}^\top p-1).
+$$
+
+The first-order condition with respect to $p_i$ gives
+
+$$
+p_i=q_i\exp(-1-\alpha-b_i^\top\lambda),
+$$
+
+where $b_i^\top$ is the $i$-th row of $B$. Enforcing the normalization constraint eliminates $\alpha$ analytically, yielding
+
+$$
+p_i(\lambda)=
+\frac{q_i\exp(-b_i^\top\lambda)}
+{\sum_{j=1}^n q_j\exp(-b_j^\top\lambda)}.
+$$
+
+Substituting these probabilities into the Lagrangian and changing the sign of the dual objective gives the equivalent minimization problem
+
+$$
+\boxed{
+\min_{\lambda\in\mathbb R^k}
+\rho(\lambda)
+=
+\log\left(
+\sum_{i=1}^n q_i\exp(-b_i^\top\lambda)
+\right)
++\lambda^\top m.
+}
+$$
+
+Assuming the target moments admit a strictly positive feasible probability distribution, the primal solution can be recovered from the optimal dual multipliers.
+
+The reduced dual replaces a constrained optimization problem in $n$ variables with an unconstrained convex optimization problem in $k$ variables. This reduction is particularly attractive when $n\gg k$ and motivates our investigation of its computational performance.
+
+## 3. Numerical implementation
+
+### 3.1 Numerical stability
+
+Directly computing the calibrated probabilities,
+
+$$
+p_i(\lambda)=
+\frac{q_i\exp(-b_i^\top\lambda)}
+{\sum_j q_j\exp(-b_j^\top\lambda)},
+$$
+
+can lead to numerical overflow or underflow, even when the
+resulting probabilities are representable in floating-point
+arithmetic.
+
+To address this, we work in log space, defining the
+unnormalized log-weights and log-normalizer as
+
+$$
+z=\log q-B\lambda,
+\qquad
+\ell=\log\sum_i\exp(z_i).
+$$
+
+The posterior probabilities and reduced dual objective can
+then be expressed as
+
+$$
+\begin{aligned}
+p(\lambda) &= \exp(z-\ell),\\
+\rho(\lambda) &= \ell+\lambda^\top m.
+\end{aligned}
+$$
+
+Following the approach discussed in
+[STAT 243, Unit 8](https://stat243.berkeley.edu/fall-2026/units/unit8-numbers.html),
+we evaluate the log-normalizer using the log-sum-exp trick:
+
+$$
+\operatorname{logsumexp}(z)
+=
+c+\log\sum_i\exp(z_i-c),
+\qquad c=\max_i z_i.
+$$
+
+Subtracting the maximum ensures that all exponential
+arguments are nonpositive, preventing exponential overflow
+without changing the resulting probabilities.
+
+```{python}
+import jax
+
+jax.config.update("jax_enable_x64", True)
+
+from pathlib import Path
+import sys
+
+# Quarto may execute from either the project root or notebooks/.
+project_root = Path.cwd()
+if not (project_root / "src").is_dir():
+    project_root = project_root.parent
+sys.path.insert(0, str(project_root / "src"))
+
+from entropy_calibration.dual import (
+    analytical_evaluation,
+    analytical_gradient,
+    analytical_hessian,
+    analytical_objective_gradient,
+    automatic_gradient,
+    automatic_hessian,
+    automatic_objective_gradient,
+    candidate_dual_objective,
+    compiled_analytical_evaluation,
+    compiled_analytical_hessian,
+    compiled_analytical_objective_gradient,
+    compiled_automatic_hessian,
+    compiled_automatic_objective_gradient,
+    compiled_candidate_dual_objective,
+    compiled_newton_direction,
+    direct_hessian,
+    dual_objective,
+    log_normalizer,
+    newton_direction,
+    posterior_probabilities,
+)
+from entropy_calibration.solvers import backtracking, custom_newton, scipy_solver
+from entropy_calibration.problems import (
+    check_feasibility,
+    construct_calibration_problem,
+    generate_targets,
+    primal_solver,
+    standardize_problem,
+)
+from entropy_calibration.benchmarking import (
+    benchmark_precision,
+    benchmark_primal,
+    benchmark_solver,
+)
+
+import cvxpy
+import numpy as np
+import pandas as pd
+import polars as pl
+from scipy.special import rel_entr
+
+import jax.numpy as jnp
+from jax.scipy.special import logsumexp
+
+log_weights = jnp.array([1000., 1001., 1002.])
+
+# Direct computation
+weights = jnp.exp(log_weights)
+posterior = weights / weights.sum()
+
+print("Direct computation:", posterior)
+
+# Numerically stable computation
+posterior = jnp.exp(log_weights - logsumexp(log_weights))
+
+print("Log-sum-exp computation:", posterior)
+```
+
+The two expressions are mathematically equivalent but
+behave differently under finite-precision arithmetic.
+The transformation improves numerical stability without
+increasing the asymptotic computational complexity,
+although very small posterior probabilities may still
+underflow to zero.
+
+### 3.2 Computational implementation
+
+Throughout optimization, the prior probabilities $q$,
+feature matrix $B$ and target moments $m$ remain fixed,
+while the multipliers $\lambda$ change.
+
+We therefore precompute the logarithm of the prior
+probabilities before optimization.
+
+Furthermore, both the posterior probabilities and the
+dual objective depend on the log-normalizer. Separating
+this calculation allows us to reuse intermediate
+quantities when developing the optimization algorithm.
+
+
+
+The dominant computational operation is the matrix-vector
+product $B\lambda$, requiring $O(nk)$ arithmetic. The
+remaining elementwise operations and reductions require
+$O(n+k)$ arithmetic, with $O(n)$ auxiliary storage.
+
+## 4. Computing derivatives
+
+
+The reduced dual is a smooth, convex optimization problem.
+We consider two approaches to computing its derivatives:
+automatic differentiation and analytical differentiation.
+
+### 4.1 Automatic differentiation
+
+Following [STAT 243, Unit 11](https://stat243.berkeley.edu/fall-2026/units/unit11-optim.html),
+we use JAX to differentiate the reduced dual objective
+with respect to the multipliers $\lambda$.
+
+```{python}
+automatic_gradient = jax.grad(dual_objective, argnums=0)
+automatic_hessian = jax.hessian(dual_objective, argnums=0)
+```
+
+Automatic differentiation applies the chain rule to the
+operations defining the objective, avoiding the truncation
+error associated with finite differences.
+
+For a scalar-valued objective, reverse-mode automatic
+differentiation is particularly appropriate for computing
+the gradient, as it obtains all partial derivatives through
+a forward and backward pass.
+
+Although automatic differentiation provides a convenient
+general-purpose approach, analytical differentiation allows
+us to explicitly exploit the mathematical structure of
+our problem.
+
+### 4.2 Analytical derivatives
+
+The gradient of the reduced dual is
+
+$$
+g(\lambda)
+=
+\nabla_\lambda\rho(\lambda)
+=
+m-B^\top p.
+$$
+
+Defining the posterior-weighted feature mean as
+
+$$
+\mu=B^\top p,
+$$
+
+the Hessian can be expressed as
+
+$$
+\begin{aligned}
+H(\lambda)
+&=\nabla_\lambda^2\rho(\lambda)\\
+&=B^\top\left[\operatorname{diag}(p)-pp^\top\right]B\\
+&=B^\top\operatorname{diag}(p)B-\mu\mu^\top.
+\end{aligned}
+$$
+
+The gradient represents the discrepancy between the target
+and posterior moments, while the Hessian is the weighted
+covariance matrix of the features under the posterior
+distribution.
+
+The analytical gradient requires a matrix-vector product,
+giving an overall computational complexity of $O(nk)$.
+
+
+
+### 4.3 Efficient Hessian construction
+
+A direct implementation of the Hessian would explicitly
+construct the diagonal matrix $\operatorname{diag}(p)$.
+
+
+
+However, this introduces an unnecessary $n\times n$ matrix,
+requiring $O(n^2)$ storage despite containing only $n$
+potentially nonzero elements.
+
+Following the principles of exploiting matrix structure
+discussed in
+[STAT 243, Unit 10](https://stat243.berkeley.edu/fall-2026/units/unit10-linalg.html),
+we observe that multiplication by a diagonal matrix is
+equivalent to scaling the rows of the feature matrix:
+
+$$
+\operatorname{diag}(p)B
+=
+\begin{pmatrix}
+p_1b_1^\top\\
+p_2b_2^\top\\
+\vdots\\
+p_nb_n^\top
+\end{pmatrix}.
+$$
+
+Using broadcasting, we can perform this operation directly
+without constructing the diagonal matrix.
+
+
+
+The resulting computational costs, assuming conventional
+dense matrix operations, are:
+
+| Property | Direct implementation | Broadcasting |
+|---|---:|---:|
+| Arithmetic complexity | $O(n^2k+nk^2)$ | $O(nk^2)$ |
+| Auxiliary storage | $O(n^2+nk+k^2)$ | $O(nk+k^2)$ |
+
+This improvement is particularly relevant when the number
+of scenarios is substantially larger than the number
+of moment constraints.
+
+We use the uncentered covariance representation to avoid
+explicitly centering the feature matrix at each evaluation.
+This exchanges an $O(nk)$ centering operation for an
+$O(k^2)$ rank-one correction.
+
+However, subtracting $\mu\mu^\top$ from the second-moment
+matrix can introduce cancellation errors when the feature
+means are large relative to their variability. This is a
+potential numerical limitation of our chosen representation.
+
+### 4.4 Reusing intermediate calculations
+
+The objective, gradient and Hessian share several
+intermediate quantities:
+
+$$
+\begin{aligned}
+z &= \log q-B\lambda,\\
+\ell &= \operatorname{logsumexp}(z),\\
+p &= \exp(z-\ell),\\
+\mu &= B^\top p.
+\end{aligned}
+$$
+
+Evaluating the objective and derivatives separately
+repeats these calculations.
+
+For optimization methods requiring all three quantities,
+we introduce a combined evaluation function.
+
+
+
+This preserves the overall $O(nk^2)$ arithmetic complexity
+while avoiding redundant matrix-vector products,
+exponential evaluations and reductions.
+
+Similarly, JAX provides a combined objective and gradient
+evaluation for automatic differentiation.
+
+
+
+We retain both differentiation approaches to investigate
+their computational performance rather than assuming that
+analytical differentiation is necessarily faster.
+
+### 4.5 Just-in-time compilation
+
+JAX can compile numerical functions using `jax.jit`.
+Compilation may fuse operations and reduce Python dispatch
+and intermediate-array overhead. It also introduces an
+initial compilation cost, so we distinguish warm-up from
+steady-state execution. See the [JAX benchmarking guide](https://docs.jax.dev/en/latest/benchmarking.html).
+
+For SciPy we combine the objective and gradient, but do not
+compute a Hessian unless the optimizer requests one.
+Both derivative implementations use the same interface.
+
+
+
+We retain the uncompiled functions to measure the effect of
+compilation separately from the choice of derivative.
+
+## 5. Optimization methods
+
+We consider three optimization methods for solving the
+reduced dual:
+
+| Method | Implementation | Derivative information |
+|---|---|---|
+| Custom Newton | JAX | Gradient and Hessian |
+| Trust-exact | SciPy | Gradient and Hessian |
+| BFGS | SciPy | Gradient |
+
+Rather than developing a general-purpose optimization
+algorithm, we implement a specialized Newton solver to
+investigate whether exploiting the mathematical structure
+of entropy calibration provides computational advantages.
+
+The existing SciPy implementations serve as benchmarks
+against which these problem-specific optimizations can
+be evaluated.
+
+### 5.1 Newton's method
+
+Following [STAT 243, Unit 11](https://stat243.berkeley.edu/fall-2026/units/unit11-optim.html),
+Newton's method updates the multipliers according to
+
+$$
+\lambda^{(t+1)}
+=
+\lambda^{(t)}-\alpha_t H_t^{-1}g_t,
+$$
+
+where $\alpha_t$ is the step size.
+
+Although expressed using a matrix inverse, we instead
+compute the Newton direction $d_t$ by solving
+
+$$
+H_t d_t=-g_t.
+$$
+
+The Hessian of the reduced dual is a weighted covariance
+matrix and is therefore positive semidefinite. Provided
+the features are affinely independent in the sense that
+$[\mathbf{1},B]$ has full column rank, and the posterior
+probabilities are strictly positive, it is positive
+definite.
+
+We can consequently exploit its structure through
+Cholesky factorization:
+
+$$
+H=LL^\top.
+$$
+
+The Newton direction is obtained by solving two
+triangular systems:
+
+$$
+Ly=-g,\qquad L^\top d=y.
+$$
+
+
+
+Cholesky factorization requires approximately $k^3/3$
+floating-point operations, compared with $2k^3/3$ for
+general LU factorization. The subsequent triangular
+solves require $O(k^2)$ operations.
+
+Both approaches have $O(k^3)$ complexity, but Cholesky
+exploits the known structure of our Hessian.
+
+### 5.2 Backtracking line search
+
+A full Newton step does not necessarily decrease the
+objective when the current multipliers are far from
+the optimum.
+
+We therefore use backtracking line search with the
+Armijo sufficient-decrease condition:
+
+$$
+\rho(\lambda+\alpha d)
+\leq
+\rho(\lambda)+c\alpha g^\top d.
+$$
+
+Starting with $\alpha=1$, we progressively reduce the
+step size until the condition is satisfied.
+
+A conventional implementation would evaluate the
+objective independently at every candidate multiplier,
+requiring a matrix-vector product at each attempt.
+
+However, our objective has a structure that allows us
+to avoid this repeated computation. Recall that
+
+$$
+z=\log q-B\lambda.
+$$
+
+At a candidate step,
+
+$$
+\begin{aligned}
+z(\lambda+\alpha d)
+&=\log q-B(\lambda+\alpha d)\\
+&=z-\alpha Bd.
+\end{aligned}
+$$
+
+Since the direction $d$ remains fixed throughout
+backtracking, we precompute $Bd$ once.
+
+The candidate objective becomes
+
+$$
+\rho(\lambda+\alpha d)
+=
+\operatorname{logsumexp}(z-\alpha Bd)
++\lambda^\top m+\alpha d^\top m.
+$$
+
+We can therefore evaluate subsequent candidate objectives
+using vector operations rather than repeated matrix-vector
+multiplications.
+
+
+
+For $r$ candidate evaluations, this changes the
+computational complexity of backtracking from
+
+$$
+O(rnk)
+\quad\text{to}\quad
+O(nk+rn).
+$$
+
+This represents a problem-specific optimization that
+would not automatically be available through a
+general-purpose solver evaluating the objective as
+a black-box function.
+
+The practical benefit depends on the number of
+constraints and backtracking attempts.
+
+### 5.3 Convergence
+
+The gradient of our reduced dual has a particularly
+useful interpretation:
+
+$$
+g=m-B^\top p.
+$$
+
+Rather than relying exclusively on changes in the
+objective or multipliers, we measure convergence through
+the maximum absolute violation of the moment constraints:
+
+$$
+\|g\|_\infty
+=
+\max_j |m_j-(B^\top p)_j|.
+$$
+
+We consider calibration successful when this residual
+falls below a specified tolerance.
+
+This criterion directly reflects the objective of the
+original primal problem. However, its interpretation
+depends on the scale of the features, particularly
+when calibrating different types of financial moments.
+
+### 5.4 Custom Newton solver
+
+Combining the previous components gives our specialized
+Newton implementation.
+
+
+
+The dominant computational costs per Newton iteration are:
+
+| Operation | Complexity |
+|---|---:|
+| Objective and gradient | $O(nk)$ |
+| Hessian construction | $O(nk^2)$ |
+| Cholesky factorization | $O(k^3)$ |
+| Backtracking | $O(nk+rn)$ |
+
+The overall complexity per iteration is therefore
+
+$$
+O(nk^2+k^3+rn).
+$$
+
+When $n\gg k$ and relatively few backtracking attempts
+are required, constructing the Hessian is expected
+to dominate the computational cost.
+
+The `compiled` option compiles the combined evaluation,
+Cholesky solve and candidate objective. The outer iteration
+and backtracking loops still use Python control flow and
+may synchronize with the device. This is kernel-level JIT,
+not end-to-end compilation of the solver.
+
+### 5.5 Off-the-shelf optimization methods
+
+We compare our implementation against two established
+methods provided by `scipy.optimize.minimize`.
+
+**Trust-exact** is a second-order trust-region method
+that uses both the gradient and Hessian. Unlike our
+custom Newton implementation, it controls the step
+through a trust region rather than backtracking.
+
+**BFGS** is a quasi-Newton method that constructs an
+approximation to the inverse Hessian using successive
+gradient evaluations, avoiding explicit Hessian
+construction.
+
+BFGS therefore reduces the computational cost of each
+iteration, potentially at the expense of requiring
+more iterations.
+
+We initially supply derivatives obtained through JAX
+automatic differentiation.
+
+
+
+Using `jac=True` allows SciPy to obtain the objective
+and gradient from a single evaluation. The derivative
+backend and JIT compilation are configurable without
+changing the optimization algorithm. SciPy itself remains
+a host-side optimizer; only the JAX derivative functions
+are compiled. Its initial multiplier array is float64 in
+these experiments.
+
+The comparison between Newton-based methods and BFGS
+allows us to investigate whether explicitly constructing
+the Hessian is worthwhile for entropy calibration.
+
+The comparison between our custom Newton solver and
+trust-exact additionally investigates the potential
+benefits of exploiting problem-specific computational
+structure.
+
+## 6. Numerical validation
+
+Before investigating computational performance, we compare
+our reduced-dual implementations against an independent
+solution of the original primal problem using CVXPY.
+
+This allows us to assess whether the dimensionality
+reduction and subsequent computational modifications
+recover the intended calibrated distribution.
+
+### 6.1 Primal reference implementation
+
+We formulate the original constrained optimization
+problem directly in CVXPY, using the posterior
+probabilities as the optimization variables.
+
+
+
+Unlike the reduced-dual formulation, this approach
+optimizes directly over $n$ probabilities while
+explicitly imposing the normalization and moment
+constraints.
+
+### 6.2 Numerical example
+
+We consider a small calibration problem with five
+scenarios, three moment constraints and a nonuniform
+prior distribution.
+
+```{python}
+features = jnp.array([
+    [0., -1., 1.],
+    [1., -1., 1.],
+    [0.,  0., 0.],
+    [1.,  1., 1.],
+    [1.,  0., 0.]
+])
+
+prior = jnp.array([0.1, 0.2, 0.3, 0.3, 0.1])
+targets = jnp.array([0.5, 0.0, 0.4])
+
+log_prior = jnp.log(prior)
+```
+
+The prior moments are given by
+
+```{python}
+print("Prior moments:", features.T @ prior)
+print("Target moments:", targets)
+```
+
+We solve the calibration problem using each of the
+four approaches.
+
+```{python}
+reference_posterior = primal_solver(
+    np.asarray(features),
+    np.asarray(prior),
+    np.asarray(targets)
+)
+
+newton_multipliers, newton_iterations = custom_newton(
+    features, log_prior, targets
+)
+
+trust_exact_result = scipy_solver(
+    features, log_prior, targets,
+    method="trust-exact"
+)
+
+bfgs_result = scipy_solver(
+    features, log_prior, targets,
+    method="BFGS"
+)
+
+posterior_solutions = {
+    "CVXPY": reference_posterior,
+
+    "Custom Newton": posterior_probabilities(
+        newton_multipliers, features, log_prior
+    ),
+
+    "Trust-exact": posterior_probabilities(
+        trust_exact_result.x, features, log_prior
+    ),
+
+    "BFGS": posterior_probabilities(
+        bfgs_result.x, features, log_prior
+    )
+}
+```
+
+### 6.3 Comparing solutions
+
+Since the primal and reduced-dual formulations optimize
+different objective functions, we evaluate all solutions
+using the original primal KL divergence:
+
+$$
+D_{\mathrm{KL}}(p\|q)
+=
+\sum_i p_i\log\frac{p_i}{q_i}.
+$$
+
+Additionally, we measure the maximum violation of the
+moment constraints,
+
+$$
+\epsilon_{\mathrm{moment}}
+=
+\|B^\top p-m\|_\infty,
+$$
+
+the normalization error,
+
+$$
+\epsilon_{\mathrm{normalization}}
+=
+|\mathbf{1}^\top p-1|,
+$$
+
+and the maximum absolute difference from the reference
+posterior,
+
+$$
+\epsilon_{\mathrm{posterior}}
+=
+\|p-p_{\mathrm{reference}}\|_\infty.
+$$
+
+```{python}
+import pandas as pd
+
+comparison = []
+
+for method, posterior in posterior_solutions.items():
+
+    posterior = np.asarray(posterior)
+
+    comparison.append({
+        "Method": method,
+
+        "KL divergence": np.sum(
+            rel_entr(posterior, np.asarray(prior))
+        ),
+
+        "Moment residual": np.max(
+            np.abs(features.T @ posterior - targets)
+        ),
+
+        "Normalization error": np.abs(
+            posterior.sum() - 1
+        ),
+
+        "Minimum probability": posterior.min(),
+
+        "Posterior difference": np.max(
+            np.abs(posterior - reference_posterior)
+        )
+    })
+
+pd.DataFrame(comparison)
+```
+
+In the previously recorded run, all four methods recover virtually identical posterior distributions, achieving the same KL divergence to the reported precision. The maximum absolute difference between the reduced-dual solutions and the CVXPY reference is approximately $5.17\times10^{-7}$.
+
+The reduced-dual methods achieve moment residuals below $10^{-10}$ and satisfy the normalization constraint to machine precision, consistent with normalization being enforced analytically rather than numerically. All posterior probabilities are strictly positive.
+
+## 7. Experimental data and feasibility
+
+### 7.1 Data preparation
+
+We use historical daily returns of S&P 500 constituents
+to construct calibration problems of varying dimensions.
+After removing missing observations and incomplete asset
+histories, each row represents a historical scenario
+and each column represents an asset.
+
+```{python}
+import polars as pl
+import numpy as np
+from scipy.optimize import linprog
+
+data = pl.read_parquet("../data/sp500_returns.parquet")
+
+# Remove rows where all asset returns are missing
+data = data.filter(
+    ~pl.all_horizontal(pl.exclude("Date").is_null())
+)
+
+# Remove assets with incomplete histories
+data = data.drop([
+    column for column in data.columns
+    if column != "Date" and data[column].null_count() > 0
+])
+
+data = data.sort("Date")
+
+historical_returns = np.asarray(
+    data.drop("Date").to_numpy(), dtype=np.float64
+)
+if not np.isfinite(historical_returns).all():
+    raise ValueError("Historical returns contain NaN or infinite values")
+
+print("Number of scenarios:", historical_returns.shape[0])
+print("Number of assets:", historical_returns.shape[1])
+```
+
+### 7.2 Generating target moments
+
+To construct realistic calibration problems, we generate
+views on the expected returns of individual assets by
+perturbing their historical means.
+
+For asset $j$, define its historical mean and standard
+deviation as $\mu_j$ and $\sigma_j$, respectively.
+The target moment is generated as
+
+$$
+m_j=\mu_j+x_j\sigma_j,
+\qquad
+x_j\sim\mathcal{U}(-\delta,\delta).
+$$
+
+The parameter $\delta$ controls the maximum adjustment
+relative to historical volatility.
+
+Using volatility rather than the magnitude of the
+historical mean provides a more consistent measure
+of view strength across assets, particularly when
+historical means are close to zero.
+
+
+
+Although each target may individually appear reasonable,
+the targets are not necessarily jointly attainable under
+the historical scenario distribution.
+
+### 7.3 Feasibility of the calibration problem
+
+The original calibration constraints require
+
+$$
+B^\top p=m,\qquad
+\mathbf{1}^\top p=1,\qquad
+p\geq0.
+$$
+
+Since the posterior probabilities form a convex
+combination of historical scenarios, feasibility
+requires that the target vector lies within their
+convex hull:
+
+$$
+m\in\operatorname{conv}(b_1,\ldots,b_n).
+$$
+
+However, our reduced dual produces strictly positive
+probabilities for finite multipliers. We therefore
+investigate strict feasibility through the following
+linear programming problem:
+
+$$
+\begin{aligned}
+\max_{p,t}\quad &t\\
+\text{subject to}\quad
+&B^\top p=m,\\
+&\mathbf{1}^\top p=1,\\
+&p\geq tq,\\
+&t\geq0.
+\end{aligned}
+$$
+
+The optimal value $t^*$ provides the following information:
+
+| Result | Interpretation |
+|---|---|
+| $t^*=1$ | Prior already satisfies the constraints |
+| $t^*>0$ | A strictly positive feasible distribution exists |
+| $t^*=0$ | Feasible, but on the relative boundary |
+| Infeasible | No probability distribution satisfies the constraints |
+
+Numerically, these conditions must be interpreted
+within appropriate solver tolerances.
+
+### 7.4 Efficient feasibility checking
+
+Rather than explicitly constructing the inequality
+constraints $p\geq tq$, we introduce a nonnegative
+vector $u$ such that
+
+$$
+p=tq+u,\qquad u\geq0.
+$$
+
+Substituting into the feasibility problem gives
+
+$$
+\begin{aligned}
+\max_{u,t}\quad &t\\
+\text{subject to}\quad
+&B^\top u+tB^\top q=m,\\
+&\mathbf{1}^\top u+t=1,\\
+&u\geq0,\qquad 0\leq t\leq1.
+\end{aligned}
+$$
+
+This representation avoids constructing an additional
+$n\times n$ identity matrix for the inequality
+constraints. Instead, nonnegativity is imposed directly
+through variable bounds.
+
+We solve the resulting linear program using the
+HiGHS solver available through
+[scipy.optimize.linprog](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.linprog.html).
+
+
+
+The feasibility problem is solved independently of the
+entropy calibration objective. It determines whether
+a suitable posterior distribution exists, rather than
+finding the posterior that minimizes KL divergence.
+
+### 7.5 Adjusting infeasible targets
+
+If the generated targets are not strictly feasible,
+we progressively reduce the magnitude of the adjustments
+towards the historical mean:
+
+$$
+m(\gamma)=\mu+\gamma(m-\mu),
+\qquad \gamma\in[0,1].
+$$
+
+Since the historical mean is attainable under the uniform
+prior, this moves the targets towards a known feasible
+distribution while preserving the direction of the
+original views.
+
+
+
+We retain the adjustment scale and feasibility margin
+to account for differences in calibration difficulty
+across experimental configurations.
+
+### 7.6 Initial experimental problem
+
+We begin with the complete historical window and
+50 randomly selected assets.
+
+```{python}
+calibration_problem = construct_calibration_problem(
+    historical_returns,
+    number_of_scenarios=historical_returns.shape[0],
+    number_of_constraints=50,
+    maximum_adjustment=0.1
+)
+
+features = jnp.asarray(calibration_problem["features"])
+prior = jnp.asarray(calibration_problem["prior"])
+targets = jnp.asarray(calibration_problem["targets"])
+
+log_prior = jnp.log(prior)
+
+print("Problem dimensions:", features.shape)
+
+print(
+    "Adjustment scale:",
+    calibration_problem["adjustment_scale"]
+)
+
+print(
+    "Feasibility margin:",
+    calibration_problem["feasibility_margin"]
+)
+```
+
+
+In the previously recorded run, the initial calibration problem consists of 2,510 historical scenarios and 50 moment constraints. The randomly generated target moments are strictly feasible without reducing the magnitude of the requested adjustments.
+
+The feasibility margin of approximately 0.77 indicates that a feasible distribution exists while retaining at least 77% of the prior as a mixture component. We therefore proceed with the original target moments.
+
+
+### 7.7 Feature standardization
+
+Let $a$ be the vector of historical means and $S$ the
+diagonal matrix of historical standard deviations. We
+consider the fixed affine transformation
+
+$$
+\widetilde B=(B-\mathbf1 a^\top)S^{-1},\qquad
+\widetilde m=S^{-1}(m-a).
+$$
+
+Because $\mathbf1^\top p=1$,
+$\widetilde B^\top p-\widetilde m=S^{-1}(B^\top p-m)$.
+If all standard deviations are positive, the two sets of
+constraints are equivalent. The prior and the KL objective
+are unchanged, so the optimal posterior is unchanged.
+The multiplier coordinates transform as
+$\widetilde\lambda=S\lambda$, and the Hessian transforms as
+
+$$
+\widetilde H=S^{-1}HS^{-1}.
+$$
+
+This changes the curvature scale and may change the
+condition number. Unlike exact Newton directions, the
+identity initialization of BFGS and the Euclidean trust
+region are generally sensitive to this change of coordinates.
+We retain both parameterizations and always assess
+calibration in the original units.
+
+
+
+## 8. Comparison of optimization methods
+
+We first compare the solvers on the same calibration problem
+($n=2510$, $k=50$). We investigate the effects of differentiation,
+JIT compilation and feature standardization before varying the
+problem dimensions.
+
+| Method | Leading cost per iteration |
+|---|---|
+| Custom Newton | $O(nk^2+k^3)$ |
+| Trust-exact | $O(nk^2+k^3)$ |
+| BFGS | $O(nk+k^2)$ |
+
+These costs exclude additional evaluations during step selection.
+
+### 8.1 Benchmarking methodology
+
+At zero multipliers, the Hessian is the historical covariance
+matrix under our uniform prior. After standardization it becomes
+the correlation matrix. We examine both its condition number and
+eigenvalue range to distinguish relative conditioning from the
+absolute scale of curvature.
+
+```{python}
+for scaling, feature_matrix in [
+    ("Raw", features), ("Standardized", standardized_features)
+]:
+    initial_hessian = np.asarray(analytical_hessian(
+        jnp.zeros(feature_matrix.shape[1], dtype=feature_matrix.dtype),
+        feature_matrix, log_prior
+    ))
+    eigenvalues = np.linalg.eigvalsh(initial_hessian)
+    if eigenvalues[0] <= 0:
+        raise RuntimeError("Initial Hessian is not numerically positive definite")
+    print(scaling, "condition number:", np.linalg.cond(initial_hessian),
+          "eigenvalue range:", (eigenvalues[0], eigenvalues[-1]))
+```
+
+All methods start at zero multipliers. We report median runtime
+and interquartile range over ten solves after one excluded warm-up,
+synchronizing JAX computations before stopping the timer. Data
+preparation, feasibility checks and solution diagnostics are excluded
+from timing. These are steady-state timings, not first-call costs.
+
+Calibration accuracy is evaluated in original return units, using
+a maximum absolute moment residual of $10^{-8}$. For standardized
+features, the internal gradient tolerance is divided by the largest
+asset volatility, which provides a sufficient threshold for the
+original-unit moment residual. The internal stopping norms differ
+between solvers (infinity norm for custom Newton and BFGS, Euclidean
+norm for trust-exact), so we verify accuracy independently. The
+scaling comparison also changes the internal stopping threshold.
+
+```{python}
+print("Device:", jax.devices(), "Dtype:", features.dtype)
+```
+
+### 8.2 Computational improvements
+
+We compare analytical and automatic derivatives with and without
+JIT on raw features. We then standardize the compiled analytical
+trust-exact and compiled AD BFGS implementations. For custom Newton,
+we compare the uncompiled baseline with compiled raw and standardized
+variants. Each configuration is benchmarked only once here (with
+repeated timing measurements).
+
+```{python}
+configurations = [
+    ("Custom Newton", "Analytical", "Raw", False),
+    ("Custom Newton", "Analytical", "Raw", True),
+    ("Custom Newton", "Analytical", "Standardized", True),
+    ("trust-exact", "AD", "Raw", False),
+    ("trust-exact", "Analytical", "Raw", False),
+    ("trust-exact", "AD", "Raw", True),
+    ("trust-exact", "Analytical", "Raw", True),
+    ("trust-exact", "Analytical", "Standardized", True),
+    ("BFGS", "AD", "Raw", False),
+    ("BFGS", "Analytical", "Raw", False),
+    ("BFGS", "AD", "Raw", True),
+    ("BFGS", "Analytical", "Raw", True),
+    ("BFGS", "AD", "Standardized", True)
+]
+
+comparison = pd.DataFrame([
+    benchmark_solver(*configuration, features, targets, prior)
+    for configuration in configurations
+])
+
+comparison
+```
+
+<!-- Discuss three effects using the measured results:
+1. Analytical versus automatic derivatives, before and after JIT.
+2. JIT speedups at fixed method, derivative backend and scaling.
+3. Raw versus standardized iteration counts and runtimes, noting
+   the changed internal stopping tolerance. Compare accuracy as well. -->
+
+### 8.3 Optimized solver comparison
+
+For the remaining experiments, we select one configuration per
+method, based on the initial measurements: compiled analytical
+custom Newton, compiled analytical trust-exact and compiled AD BFGS.
+All use standardized features. This selection is provisional and
+is not a claim that these backends are optimal at every problem size.
+
+```{python}
+optimized_results = comparison[
+    comparison["JIT"] & comparison["Scaling"].eq("Standardized")
+].copy()
+
+optimized_results[[
+    "Method", "Runtime (ms)", "Runtime IQR (ms)", "Iterations",
+    "Moment residual", "Success", "Calibration achieved"
+]]
+```
+
+
+## 9. Computational scaling: primal versus reduced dual
+
+We now investigate how computational performance changes with the number
+of scenarios $n$ and moment constraints $k$. The original primal has $n$
+probability variables, whereas the reduced dual has $k$ unconstrained
+variables. The reduction in optimization dimension is particularly
+attractive when $k\ll n$, although dual evaluations still depend on $n$.
+
+For our dense implementations, the leading per-iteration costs are
+$O(nk^2+k^3)$ for Newton-based methods and $O(nk+k^2)$ for BFGS,
+excluding additional evaluations during step selection. Total runtime
+also depends on convergence and implementation overhead. We do not
+assume a corresponding complexity for the CVXPY/CLARABEL implementation.
+
+### 9.1 Experimental design
+
+We vary one dimension at a time:
+
+- Increase $n$ from 250 to 2,510 while keeping $k=50$.
+- Increase $k$ from 10 to 470 while keeping $n=2510$.
+
+We reuse the target-generation and feasibility procedure from Section 7,
+with the same seed and maximum volatility-relative adjustment of 0.1.
+All five solver configurations solve the same problem at each dimension, including
+consistent standardization of features and targets. The historical
+windows and asset selections are nested, but target difficulty can
+change with dimension. We therefore retain the adjustment scale,
+feasibility margin and initial standardized Hessian condition number.
+
+We retain the three compiled configurations selected in Section 8 and
+include a fourth reduced-dual configuration: trust-exact with automatic
+differentiation. This isolates the effect of derivative implementation
+within the same optimization algorithm as $n$ and $k$ increase.
+Custom Newton retains its analytical derivatives and shared intermediate
+calculations. All reduced-dual configurations use JIT compilation.
+
+| Method | Differentiation | JIT | Standardized |
+|---|---|---|---|
+| Custom Newton | Analytical | Yes | Yes |
+| Trust-exact | Analytical | Yes | Yes |
+| Trust-exact | AD | Yes | Yes |
+| BFGS | AD | Yes | Yes |
+| CVXPY primal | Solver-managed | N/A | Yes |
+
+We use three timed repetitions after one excluded warm-up for each
+configuration and problem size. These measurements exclude data preparation, feasibility
+checking, standardization and solution diagnostics. The CVXPY reference
+includes construction, canonicalization and solution of a fresh problem
+on each repetition, as in our original primal implementation. The dual
+results exclude initial JIT compilation. Thus this compares repeated
+end-to-end solves using the chosen implementations, not a pure comparison
+of algorithms, cached CVXPY solves, or first-call latency.
+
+### 9.2 Benchmarking the primal formulation
+
+
+
+### 9.3 Scaling experiments
+
+```{python}
+maximum_scenarios, maximum_constraints = historical_returns.shape
+scenario_counts = [250, 500, 1000, maximum_scenarios]
+constraint_counts = [10, 50, 100, 200, maximum_constraints]
+
+# Remove the shared (2510, 50) case so it is evaluated only once.
+problem_dimensions = list(dict.fromkeys(
+    [(number_of_scenarios, 50) for number_of_scenarios in scenario_counts]
+    + [(maximum_scenarios, number_of_constraints)
+       for number_of_constraints in constraint_counts]
+))
+
+optimized_configurations = [
+    ("Custom Newton", "Analytical", "Standardized", True),
+    ("trust-exact", "Analytical", "Standardized", True),
+    ("trust-exact", "AD", "Standardized", True),
+    ("BFGS", "AD", "Standardized", True)
+]
+
+scaling_records = []
+
+for number_of_scenarios, number_of_constraints in problem_dimensions:
+    problem = construct_calibration_problem(
+        historical_returns, number_of_scenarios, number_of_constraints,
+        maximum_adjustment=0.1, seed=42
+    )
+    problem_features = jnp.asarray(problem["features"])
+    problem_targets = jnp.asarray(problem["targets"])
+    problem_prior = jnp.asarray(problem["prior"])
+
+    scaled_features, _, _ = standardize_problem(problem_features, problem_targets)
+    initial_hessian = np.asarray(analytical_hessian(
+        jnp.zeros(number_of_constraints, dtype=problem_features.dtype),
+        scaled_features, jnp.log(problem_prior)
+    ))
+    problem_details = {
+        "n": number_of_scenarios,
+        "k": number_of_constraints,
+        "Adjustment scale": problem["adjustment_scale"],
+        "Feasibility margin": problem["feasibility_margin"],
+        "Condition number": np.linalg.cond(initial_hessian)
+    }
+
+    for configuration in optimized_configurations:
+        result = benchmark_solver(
+            *configuration, problem_features, problem_targets, problem_prior,
+            repetitions=3
+        )
+        scaling_records.append({**problem_details, **result})
+
+    primal_result = benchmark_primal(
+        problem_features, problem_targets, problem_prior
+    )
+    scaling_records.append({**problem_details, **primal_result})
+
+scaling_results = pd.DataFrame(scaling_records)
+
+scaling_results.reindex(columns=[
+    "n", "k", "Method", "Differentiation", "Adjustment scale", "Feasibility margin",
+    "Condition number", "Runtime (ms)", "Iterations", "KL divergence",
+    "Moment residual", "Success", "Calibration achieved", "Error"
+])
+```
+
+We retain failed calibrations in the results table. For the runtime
+plots, only successfully terminated solutions satisfying the original-unit
+calibration criterion are compared. Missing points therefore indicate
+that no qualifying runtime is available, not zero runtime. The CVXPY
+iteration count is omitted because our reference function returns only
+the posterior.
+
+```{python}
+import matplotlib.pyplot as plt
+
+plot_results = scaling_results.copy()
+
+# Distinguish the two trust-exact implementations in the plots.
+plot_results["Configuration"] = plot_results["Method"]
+trust_exact = plot_results["Method"].eq("trust-exact")
+plot_results.loc[trust_exact, "Configuration"] = (
+    "Trust-exact (" + plot_results.loc[trust_exact, "Differentiation"] + ")"
+)
+valid_calibration = plot_results["Success"] & plot_results["Calibration achieved"]
+plot_results.loc[~valid_calibration, "Runtime (ms)"] = np.nan
+
+for varying_dimension, fixed_dimension, fixed_value in [
+    ("n", "k", 50),
+    ("k", "n", maximum_scenarios)
+]:
+    runtime_table = plot_results.loc[
+        plot_results[fixed_dimension] == fixed_value
+    ].pivot(index=varying_dimension, columns="Configuration", values="Runtime (ms)")
+
+    axis = runtime_table.plot(marker="o", loglog=True, figsize=(7, 4))
+    axis.set_xlabel(f"Number of {'scenarios' if varying_dimension == 'n' else 'constraints'}")
+    axis.set_ylabel("Median runtime (ms)")
+    axis.set_title(f"Computational scaling ({fixed_dimension} = {fixed_value})")
+    axis.grid(True, alpha=0.25)
+    plt.show()
+```
+
+
+## 10. Numerical precision: float32 versus float64
+
+Section 9 revealed that the initial standardized Hessian becomes
+increasingly ill-conditioned as the number of constraints grows.
+We now investigate whether lower-precision arithmetic reduces runtime
+without compromising calibration accuracy.
+
+### 10.1 Experimental design
+
+The machine epsilon (the spacing between 1 and the next larger
+representable number) is approximately $1.19\times10^{-7}$ for float32
+and $2.22\times10^{-16}$ for float64. For the Newton system
+$Hd=-g$, the quantity $\kappa_2(H)\epsilon_{\mathrm{machine}}$
+provides a rough indication of sensitivity to rounding errors in
+linear solves. It is not a bound on the final calibration residual.
+At the largest problem size in Section 9, the initial condition number
+was approximately $4.53\times10^4$.
+
+We use compiled custom Newton, fixing the number of scenarios at 2,510
+and varying the number of constraints (50, 200 and 469). We exclude
+SciPy and CVXPY here because their internal arithmetic is not controlled
+solely by the dtype of the input JAX arrays. Restricting the experiment
+to one algorithm isolates the effect of numerical precision.
+
+For each problem, we construct and standardize the inputs in float64,
+then cast them to the required dtype. Both precisions use identical
+initial multipliers, step-selection rules and iteration limits.
+We compare two original-unit tolerances, $10^{-8}$ (our existing
+criterion) and $10^{-6}$ (a relaxed criterion), applying each to both
+precisions. This lets us distinguish failure at the strict tolerance
+from performance at a common, less demanding tolerance.
+
+As before, the internal gradient threshold is the requested moment
+tolerance divided by the largest original feature standard deviation.
+We evaluate the returned probabilities against the original float64
+features, targets and prior, without renormalizing them. This prevents
+lower-precision diagnostic arithmetic from masking numerical errors.
+A solver may satisfy its internal gradient criterion but fail the
+independent moment or normalization check. We record these separately.
+
+### 10.2 Precision benchmark
+
+
+
+We use the same problems and seed as Section 9, so the two precision
+variants receive the same feasible targets at each dimension. We also
+compare the returned probabilities with the strict float64 solution
+using their $L_1$ distance. The reported KL objective is evaluated on
+the returned weights; if normalization fails, it should not be treated
+as the divergence of an exactly normalized distribution.
+
+```{python}
+precision_records = []
+
+for number_of_constraints in [50, 200, historical_returns.shape[1]]:
+    problem = construct_calibration_problem(
+        historical_returns, historical_returns.shape[0], number_of_constraints,
+        maximum_adjustment=0.1, seed=42
+    )
+    original_features = np.asarray(problem["features"], dtype=np.float64)
+    original_targets = np.asarray(problem["targets"], dtype=np.float64)
+    original_prior = np.asarray(problem["prior"], dtype=np.float64)
+    scaled_features, scaled_targets, volatilities = standardize_problem(
+        jnp.asarray(original_features), jnp.asarray(original_targets)
+    )
+    initial_hessian = np.asarray(analytical_hessian(
+        jnp.zeros(number_of_constraints, dtype=jnp.float64),
+        scaled_features, jnp.log(jnp.asarray(original_prior))
+    ))
+    condition_number = np.linalg.cond(initial_hessian)
+    reference_posterior = None
+
+    for moment_tolerance in [1e-8, 1e-6]:
+        for dtype in [jnp.float64, jnp.float32]:
+            result, posterior = benchmark_precision(
+                scaled_features, scaled_targets,
+                original_features, original_targets, original_prior,
+                volatilities, dtype, moment_tolerance
+            )
+            if dtype == jnp.float64 and moment_tolerance == 1e-8:
+                if result["Calibration achieved"]:
+                    reference_posterior = posterior
+
+            posterior_difference = (
+                np.sum(np.abs(posterior - reference_posterior))
+                if posterior is not None and reference_posterior is not None
+                else np.nan
+            )
+            precision_records.append({
+                "k": number_of_constraints,
+                "Condition number": condition_number,
+                "Adjustment scale": problem["adjustment_scale"],
+                **result,
+                "Posterior L1 difference": posterior_difference
+            })
+
+precision_results = pd.DataFrame(precision_records)
+precision_results.reindex(columns=[
+    "k", "Condition number", "Precision", "Tolerance", "Runtime (ms)",
+    "Runtime IQR (ms)", "Iterations", "Moment residual", "Normalization error",
+    "KL objective", "Posterior L1 difference", "Success", "Calibration achieved",
+    "Meets strict tolerance", "Error"
+])
+```
+
+<!-- Interpretation after execution:
+Compare float32 and float64 at the same problem and tolerance.
+Does float32 satisfy the original 1e-8 criterion? If not, distinguish
+solver failure from moment or normalization errors. Compare runtime
+only for successful calibrations at the same tolerance. How does the
+posterior L1 difference change with conditioning? Avoid treating the
+initial condition number as a prediction of the final calibration error.
+A missing runtime/residual means the solver raised, not a zero value.
+-->
+
