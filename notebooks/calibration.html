@@ -222,7 +222,7 @@ c+\log\sum_i\exp(z_i-c),
 \qquad c=\max_i z_i.
 \]</span></p>
 <p>Subtracting the maximum ensures that all exponential arguments are nonpositive, preventing exponential overflow without changing the resulting probabilities.</p>
-<div id="11db7aa2" class="cell" data-execution_count="1">
+<div id="536133bd" class="cell" data-execution_count="1">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> jax</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>jax.config.update(<span class="st">"jax_enable_x64"</span>, <span class="va">True</span>)</span>
@@ -254,7 +254,7 @@ Log-sum-exp computation: [0.09003057 0.24472847 0.66524096]</code></pre>
 <p>Throughout optimization, the prior probabilities <span class="math inline">\(q\)</span>, feature matrix <span class="math inline">\(B\)</span> and target moments <span class="math inline">\(m\)</span> remain fixed, while the multipliers <span class="math inline">\(\lambda\)</span> change.</p>
 <p>We therefore precompute the logarithm of the prior probabilities before optimization.</p>
 <p>Furthermore, both the posterior probabilities and the dual objective depend on the log-normalizer. Separating this calculation allows us to reuse intermediate quantities when developing the optimization algorithm.</p>
-<div id="f0f0e8b8" class="cell" data-execution_count="2">
+<div id="69ed934d" class="cell" data-execution_count="2">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> log_normalizer(multipliers, features, log_prior):</span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    log_weights <span class="op">=</span> log_prior <span class="op">-</span> features <span class="op">@</span> multipliers</span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -285,7 +285,7 @@ Log-sum-exp computation: [0.09003057 0.24472847 0.66524096]</code></pre>
 <section id="automatic-differentiation" class="level3">
 <h3 class="anchored" data-anchor-id="automatic-differentiation">4.1 Automatic differentiation</h3>
 <p>Following <a href="https://stat243.berkeley.edu/fall-2026/units/unit11-optim.html">STAT 243, Unit 11</a>, we use JAX to differentiate the reduced dual objective with respect to the multipliers <span class="math inline">\(\lambda\)</span>.</p>
-<div id="49a87b44" class="cell" data-execution_count="3">
+<div id="2c81e0d8" class="cell" data-execution_count="3">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>automatic_gradient <span class="op">=</span> jax.grad(dual_objective, argnums<span class="op">=</span><span class="dv">0</span>)</span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>automatic_hessian <span class="op">=</span> jax.hessian(dual_objective, argnums<span class="op">=</span><span class="dv">0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
@@ -318,7 +318,7 @@ H(\lambda)
 \]</span></p>
 <p>The gradient represents the discrepancy between the target and posterior moments, while the Hessian is the weighted covariance matrix of the features under the posterior distribution.</p>
 <p>The analytical gradient requires a matrix-vector product, giving an overall computational complexity of <span class="math inline">\(O(nk)\)</span>.</p>
-<div id="ab404e05" class="cell" data-execution_count="4">
+<div id="537e1237" class="cell" data-execution_count="4">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> analytical_gradient(multipliers, features, log_prior, targets):</span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>    posterior <span class="op">=</span> posterior_probabilities(</span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>        multipliers, features, log_prior</span>
@@ -332,7 +332,7 @@ H(\lambda)
 <section id="efficient-hessian-construction" class="level3">
 <h3 class="anchored" data-anchor-id="efficient-hessian-construction">4.3 Efficient Hessian construction</h3>
 <p>A direct implementation of the Hessian would explicitly construct the diagonal matrix <span class="math inline">\(\operatorname{diag}(p)\)</span>.</p>
-<div id="6cca1a6d" class="cell" data-execution_count="5">
+<div id="286088bf" class="cell" data-execution_count="5">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> direct_hessian(multipliers, features, log_prior):</span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>    posterior <span class="op">=</span> posterior_probabilities(</span>
 <span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>        multipliers, features, log_prior</span>
@@ -359,7 +359,7 @@ p_nb_n^\top
 \end{pmatrix}.
 \]</span></p>
 <p>Using broadcasting, we can perform this operation directly without constructing the diagonal matrix.</p>
-<div id="4acc103b" class="cell" data-execution_count="6">
+<div id="3cc81148" class="cell" data-execution_count="6">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> analytical_hessian(multipliers, features, log_prior):</span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>    posterior <span class="op">=</span> posterior_probabilities(</span>
 <span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>        multipliers, features, log_prior</span>
@@ -412,7 +412,7 @@ p &amp;= \exp(z-\ell),\\
 \]</span></p>
 <p>Evaluating the objective and derivatives separately repeats these calculations.</p>
 <p>For optimization methods requiring all three quantities, we introduce a combined evaluation function.</p>
-<div id="40980f1c" class="cell" data-execution_count="7">
+<div id="ed1db743" class="cell" data-execution_count="7">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> analytical_evaluation(</span>
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>    multipliers, features, log_prior, targets</span>
 <span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>):</span>
@@ -437,7 +437,7 @@ p &amp;= \exp(z-\ell),\\
 </div>
 <p>This preserves the overall <span class="math inline">\(O(nk^2)\)</span> arithmetic complexity while avoiding redundant matrix-vector products, exponential evaluations and reductions.</p>
 <p>Similarly, JAX provides a combined objective and gradient evaluation for automatic differentiation.</p>
-<div id="3745f697" class="cell" data-execution_count="8">
+<div id="dcfb8dd1" class="cell" data-execution_count="8">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>automatic_objective_gradient <span class="op">=</span> jax.value_and_grad(</span>
 <span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>    dual_objective, argnums<span class="op">=</span><span class="dv">0</span></span>
 <span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -448,7 +448,7 @@ p &amp;= \exp(z-\ell),\\
 <h3 class="anchored" data-anchor-id="just-in-time-compilation">4.5 Just-in-time compilation</h3>
 <p>JAX can compile numerical functions using <code>jax.jit</code>. Compilation may fuse operations and reduce Python dispatch and intermediate-array overhead. It also introduces an initial compilation cost, so we distinguish warm-up from steady-state execution. See the <a href="https://docs.jax.dev/en/latest/benchmarking.html">JAX benchmarking guide</a>.</p>
 <p>For SciPy we combine the objective and gradient, but do not compute a Hessian unless the optimizer requests one. Both derivative implementations use the same interface.</p>
-<div id="20645b89" class="cell" data-execution_count="9">
+<div id="244235df" class="cell" data-execution_count="9">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> analytical_objective_gradient(</span>
 <span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>    multipliers, features, log_prior, targets</span>
 <span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>):</span>
@@ -535,7 +535,7 @@ H=LL^\top.
 <p><span class="math display">\[
 Ly=-g,\qquad L^\top d=y.
 \]</span></p>
-<div id="8788d4b0" class="cell" data-execution_count="10">
+<div id="e03d767b" class="cell" data-execution_count="10">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> jax.scipy.linalg <span class="im">import</span> cho_factor, cho_solve</span>
 <span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> newton_direction(hessian, gradient):</span>
@@ -581,7 +581,7 @@ z(\lambda+\alpha d)
 +\lambda^\top m+\alpha d^\top m.
 \]</span></p>
 <p>We can therefore evaluate subsequent candidate objectives using vector operations rather than repeated matrix-vector multiplications.</p>
-<div id="be04ef72" class="cell" data-execution_count="11">
+<div id="542366f3" class="cell" data-execution_count="11">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> candidate_dual_objective(</span>
 <span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>    step_size, log_weights, projected_direction,</span>
 <span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>    current_linear_term, directional_linear_term</span>
@@ -672,7 +672,7 @@ g=m-B^\top p.
 <section id="custom-newton-solver" class="level3">
 <h3 class="anchored" data-anchor-id="custom-newton-solver">5.4 Custom Newton solver</h3>
 <p>Combining the previous components gives our specialized Newton implementation.</p>
-<div id="a951eb34" class="cell" data-execution_count="12">
+<div id="ebdcdc1b" class="cell" data-execution_count="12">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> custom_newton(</span>
 <span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>    features,</span>
 <span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>    log_prior,</span>
@@ -788,7 +788,7 @@ O(nk^2+k^3+rn).
 <p><strong>BFGS</strong> is a quasi-Newton method that constructs an approximation to the inverse Hessian using successive gradient evaluations, avoiding explicit Hessian construction.</p>
 <p>BFGS therefore reduces the computational cost of each iteration, potentially at the expense of requiring more iterations.</p>
 <p>We initially supply derivatives obtained through JAX automatic differentiation.</p>
-<div id="d7a8cb14" class="cell" data-execution_count="13">
+<div id="59a7b073" class="cell" data-execution_count="13">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
 <span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> scipy.optimize <span class="im">import</span> minimize</span>
 <span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -861,7 +861,7 @@ O(nk^2+k^3+rn).
 <section id="primal-reference-implementation" class="level3">
 <h3 class="anchored" data-anchor-id="primal-reference-implementation">6.1 Primal reference implementation</h3>
 <p>We formulate the original constrained optimization problem directly in CVXPY, using the posterior probabilities as the optimization variables.</p>
-<div id="dea23824" class="cell" data-execution_count="14">
+<div id="8b649775" class="cell" data-execution_count="14">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> cvxpy</span>
 <span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> scipy.special <span class="im">import</span> rel_entr</span>
 <span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -893,7 +893,7 @@ O(nk^2+k^3+rn).
 <section id="numerical-example" class="level3">
 <h3 class="anchored" data-anchor-id="numerical-example">6.2 Numerical example</h3>
 <p>We consider a small calibration problem with five scenarios, three moment constraints and a nonuniform prior distribution.</p>
-<div id="a383e71e" class="cell" data-execution_count="15">
+<div id="eead15a0" class="cell" data-execution_count="15">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb16"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a>features <span class="op">=</span> jnp.array([</span>
 <span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>    [<span class="fl">0.</span>, <span class="op">-</span><span class="fl">1.</span>, <span class="fl">1.</span>],</span>
 <span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>    [<span class="fl">1.</span>, <span class="op">-</span><span class="fl">1.</span>, <span class="fl">1.</span>],</span>
@@ -908,7 +908,7 @@ O(nk^2+k^3+rn).
 <span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a>log_prior <span class="op">=</span> jnp.log(prior)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <p>The prior moments are given by</p>
-<div id="bcdf344c" class="cell" data-execution_count="16">
+<div id="a2a9172c" class="cell" data-execution_count="16">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"Prior moments:"</span>, features.T <span class="op">@</span> prior)</span>
 <span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"Target moments:"</span>, targets)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
@@ -917,7 +917,7 @@ Target moments: [0.5 0.  0.4]</code></pre>
 </div>
 </div>
 <p>We solve the calibration problem using each of the four approaches.</p>
-<div id="dcf7b1d6" class="cell" data-execution_count="17">
+<div id="e296a86a" class="cell" data-execution_count="17">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a>reference_posterior <span class="op">=</span> primal_solver(</span>
 <span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>    np.asarray(features),</span>
 <span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>    np.asarray(prior),</span>
@@ -981,7 +981,7 @@ D_{\mathrm{KL}}(p\|q)
 =
 \|p-p_{\mathrm{reference}}\|_\infty.
 \]</span></p>
-<div id="b71bd570" class="cell" data-execution_count="18">
+<div id="eeeefa8e" class="cell" data-execution_count="18">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb20"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> pandas <span class="im">as</span> pd</span>
 <span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a>comparison <span class="op">=</span> []</span>
@@ -1013,7 +1013,7 @@ D_{\mathrm{KL}}(p\|q)
 <span id="cb20-29"><a href="#cb20-29" aria-hidden="true" tabindex="-1"></a>    })</span>
 <span id="cb20-30"><a href="#cb20-30" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb20-31"><a href="#cb20-31" aria-hidden="true" tabindex="-1"></a>pd.DataFrame(comparison)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-display" data-execution_count="101">
+<div class="cell-output cell-output-display" data-execution_count="18">
 <div>
 
 
@@ -1081,7 +1081,7 @@ D_{\mathrm{KL}}(p\|q)
 <section id="data-preparation" class="level3">
 <h3 class="anchored" data-anchor-id="data-preparation">7.1 Data preparation</h3>
 <p>We use historical daily returns of S&amp;P 500 constituents to construct calibration problems of varying dimensions. After removing missing observations and incomplete asset histories, each row represents a historical scenario and each column represents an asset.</p>
-<div id="75f0c13b" class="cell" data-execution_count="19">
+<div id="335e7105" class="cell" data-execution_count="19">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> polars <span class="im">as</span> pl</span>
 <span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
 <span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> scipy.optimize <span class="im">import</span> linprog</span>
@@ -1126,7 +1126,7 @@ x_j\sim\mathcal{U}(-\delta,\delta).
 \]</span></p>
 <p>The parameter <span class="math inline">\(\delta\)</span> controls the maximum adjustment relative to historical volatility.</p>
 <p>Using volatility rather than the magnitude of the historical mean provides a more consistent measure of view strength across assets, particularly when historical means are close to zero.</p>
-<div id="f0fbebf2" class="cell" data-execution_count="20">
+<div id="3260e801" class="cell" data-execution_count="20">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> generate_targets(</span>
 <span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>    features,</span>
 <span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a>    maximum_adjustment<span class="op">=</span><span class="fl">0.1</span>,</span>
@@ -1220,7 +1220,7 @@ p=tq+u,\qquad u\geq0.
 \]</span></p>
 <p>This representation avoids constructing an additional <span class="math inline">\(n\times n\)</span> identity matrix for the inequality constraints. Instead, nonnegativity is imposed directly through variable bounds.</p>
 <p>We solve the resulting linear program using the HiGHS solver available through <a href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.linprog.html">scipy.optimize.linprog</a>.</p>
-<div id="87a8aa1f" class="cell" data-execution_count="21">
+<div id="c9c7d6f0" class="cell" data-execution_count="21">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb24"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> check_feasibility(features, prior, targets):</span>
 <span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a>    number_of_scenarios <span class="op">=</span> features.shape[<span class="dv">0</span>]</span>
 <span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -1289,7 +1289,7 @@ m(\gamma)=\mu+\gamma(m-\mu),
 \qquad \gamma\in[0,1].
 \]</span></p>
 <p>Since the historical mean is attainable under the uniform prior, this moves the targets towards a known feasible distribution while preserving the direction of the original views.</p>
-<div id="d92184db" class="cell" data-execution_count="22">
+<div id="ad2b51b8" class="cell" data-execution_count="22">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> construct_calibration_problem(</span>
 <span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a>    historical_returns,</span>
 <span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>    number_of_scenarios,</span>
@@ -1367,7 +1367,7 @@ m(\gamma)=\mu+\gamma(m-\mu),
 <section id="initial-experimental-problem" class="level3">
 <h3 class="anchored" data-anchor-id="initial-experimental-problem">7.6 Initial experimental problem</h3>
 <p>We begin with the complete historical window and 50 randomly selected assets.</p>
-<div id="5aef10e8" class="cell" data-execution_count="23">
+<div id="1ae33c61" class="cell" data-execution_count="23">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb26"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a>calibration_problem <span class="op">=</span> construct_calibration_problem(</span>
 <span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a>    historical_returns,</span>
 <span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a>    number_of_scenarios<span class="op">=</span>historical_returns.shape[<span class="dv">0</span>],</span>
@@ -1413,7 +1413,7 @@ Feasibility margin: 0.7704626725266648</code></pre>
 \widetilde H=S^{-1}HS^{-1}.
 \]</span></p>
 <p>This changes the curvature scale and may change the condition number. Unlike exact Newton directions, the identity initialization of BFGS and the Euclidean trust region are generally sensitive to this change of coordinates. We retain both parameterizations and always assess calibration in the original units.</p>
-<div id="ced3f445" class="cell" data-execution_count="24">
+<div id="90d83668" class="cell" data-execution_count="24">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb28"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> standardize_problem(features, targets):</span>
 <span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a>    feature_means <span class="op">=</span> features.mean(axis<span class="op">=</span><span class="dv">0</span>)</span>
 <span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a>    feature_volatilities <span class="op">=</span> features.std(axis<span class="op">=</span><span class="dv">0</span>)</span>
@@ -1465,7 +1465,7 @@ Feasibility margin: 0.7704626725266648</code></pre>
 <section id="benchmarking-methodology" class="level3">
 <h3 class="anchored" data-anchor-id="benchmarking-methodology">8.1 Benchmarking methodology</h3>
 <p>At zero multipliers, the Hessian is the historical covariance matrix under our uniform prior. After standardization it becomes the correlation matrix. We examine both its condition number and eigenvalue range to distinguish relative conditioning from the absolute scale of curvature.</p>
-<div id="1d5f3882" class="cell" data-execution_count="25">
+<div id="62034e6e" class="cell" data-execution_count="25">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb29"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> scaling, feature_matrix <span class="kw">in</span> [</span>
 <span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"Raw"</span>, features), (<span class="st">"Standardized"</span>, standardized_features)</span>
 <span id="cb29-3"><a href="#cb29-3" aria-hidden="true" tabindex="-1"></a>]:</span>
@@ -1485,7 +1485,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 </div>
 <p>All methods start at zero multipliers. We report median runtime and interquartile range over ten solves after one excluded warm-up, synchronizing JAX computations before stopping the timer. Data preparation, feasibility checks and solution diagnostics are excluded from timing. These are steady-state timings, not first-call costs.</p>
 <p>Calibration accuracy is evaluated in original return units, using a maximum absolute moment residual of <span class="math inline">\(10^{-8}\)</span>. For standardized features, the internal gradient tolerance is divided by the largest asset volatility, which provides a sufficient threshold for the original-unit moment residual. The internal stopping norms differ between solvers (infinity norm for custom Newton and BFGS, Euclidean norm for trust-exact), so we verify accuracy independently. The scaling comparison also changes the internal stopping threshold.</p>
-<div id="b872bb04" class="cell" data-execution_count="26">
+<div id="53d20a64" class="cell" data-execution_count="26">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb31"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> time <span class="im">import</span> perf_counter</span>
 <span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"Device:"</span>, jax.devices(), <span class="st">"Dtype:"</span>, features.dtype)</span>
@@ -1578,7 +1578,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <section id="computational-improvements" class="level3">
 <h3 class="anchored" data-anchor-id="computational-improvements">8.2 Computational improvements</h3>
 <p>We compare analytical and automatic derivatives with and without JIT on raw features. We then standardize the compiled analytical trust-exact and compiled AD BFGS implementations. For custom Newton, we compare the uncompiled baseline with compiled raw and standardized variants. Each configuration is benchmarked only once here (with repeated timing measurements).</p>
-<div id="2a6c2afe" class="cell" data-execution_count="27">
+<div id="6e7d4f6a" class="cell" data-execution_count="27">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb33"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a>configurations <span class="op">=</span> [</span>
 <span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"Custom Newton"</span>, <span class="st">"Analytical"</span>, <span class="st">"Raw"</span>, <span class="va">False</span>),</span>
 <span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"Custom Newton"</span>, <span class="st">"Analytical"</span>, <span class="st">"Raw"</span>, <span class="va">True</span>),</span>
@@ -1601,7 +1601,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <span id="cb33-20"><a href="#cb33-20" aria-hidden="true" tabindex="-1"></a>])</span>
 <span id="cb33-21"><a href="#cb33-21" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb33-22"><a href="#cb33-22" aria-hidden="true" tabindex="-1"></a>comparison</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-display" data-execution_count="110">
+<div class="cell-output cell-output-display" data-execution_count="27">
 <div>
 
 
@@ -1629,8 +1629,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>Analytical</td>
 <td>Raw</td>
 <td>False</td>
-<td>15.870949</td>
-<td>0.299438</td>
+<td>16.579957</td>
+<td>0.984500</td>
 <td>5</td>
 <td>0.168328</td>
 <td>3.254948e-14</td>
@@ -1643,8 +1643,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>Analytical</td>
 <td>Raw</td>
 <td>True</td>
-<td>5.418186</td>
-<td>0.239953</td>
+<td>5.375489</td>
+<td>0.376237</td>
 <td>5</td>
 <td>0.168328</td>
 <td>3.254862e-14</td>
@@ -1657,8 +1657,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>Analytical</td>
 <td>Standardized</td>
 <td>True</td>
-<td>5.365412</td>
-<td>0.400407</td>
+<td>5.651790</td>
+<td>0.379116</td>
 <td>5</td>
 <td>0.168328</td>
 <td>3.254818e-14</td>
@@ -1671,8 +1671,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>AD</td>
 <td>Raw</td>
 <td>False</td>
-<td>207.803615</td>
-<td>12.200701</td>
+<td>167.911533</td>
+<td>13.277271</td>
 <td>8</td>
 <td>0.168328</td>
 <td>2.383929e-09</td>
@@ -1685,8 +1685,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>Analytical</td>
 <td>Raw</td>
 <td>False</td>
-<td>24.904297</td>
-<td>1.200772</td>
+<td>29.977961</td>
+<td>10.596934</td>
 <td>8</td>
 <td>0.168328</td>
 <td>2.383929e-09</td>
@@ -1699,8 +1699,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>AD</td>
 <td>Raw</td>
 <td>True</td>
-<td>9.511125</td>
-<td>0.443549</td>
+<td>9.719858</td>
+<td>0.260424</td>
 <td>8</td>
 <td>0.168328</td>
 <td>2.383929e-09</td>
@@ -1713,8 +1713,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>Analytical</td>
 <td>Raw</td>
 <td>True</td>
-<td>7.450752</td>
-<td>0.170250</td>
+<td>7.081847</td>
+<td>0.697011</td>
 <td>8</td>
 <td>0.168328</td>
 <td>2.383929e-09</td>
@@ -1727,8 +1727,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>Analytical</td>
 <td>Standardized</td>
 <td>True</td>
-<td>4.363400</td>
-<td>0.280278</td>
+<td>4.409197</td>
+<td>0.467103</td>
 <td>5</td>
 <td>0.168328</td>
 <td>3.254948e-14</td>
@@ -1741,8 +1741,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>AD</td>
 <td>Raw</td>
 <td>False</td>
-<td>1422.681041</td>
-<td>36.618348</td>
+<td>1398.532534</td>
+<td>48.360626</td>
 <td>381</td>
 <td>0.168328</td>
 <td>9.416030e-09</td>
@@ -1755,8 +1755,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>Analytical</td>
 <td>Raw</td>
 <td>False</td>
-<td>409.104426</td>
-<td>6.235891</td>
+<td>371.780497</td>
+<td>9.156077</td>
 <td>381</td>
 <td>0.168328</td>
 <td>9.123689e-09</td>
@@ -1769,8 +1769,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>AD</td>
 <td>Raw</td>
 <td>True</td>
-<td>81.366409</td>
-<td>2.460738</td>
+<td>74.147746</td>
+<td>3.250709</td>
 <td>381</td>
 <td>0.168328</td>
 <td>9.416030e-09</td>
@@ -1783,8 +1783,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>Analytical</td>
 <td>Raw</td>
 <td>True</td>
-<td>88.064355</td>
-<td>2.278641</td>
+<td>82.425444</td>
+<td>1.202030</td>
 <td>381</td>
 <td>0.168328</td>
 <td>9.123689e-09</td>
@@ -1797,8 +1797,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>AD</td>
 <td>Standardized</td>
 <td>True</td>
-<td>5.381257</td>
-<td>0.295698</td>
+<td>4.941396</td>
+<td>0.060558</td>
 <td>23</td>
 <td>0.168328</td>
 <td>4.740144e-09</td>
@@ -1820,7 +1820,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <section id="optimized-solver-comparison" class="level3">
 <h3 class="anchored" data-anchor-id="optimized-solver-comparison">8.3 Optimized solver comparison</h3>
 <p>For the remaining experiments, we select one configuration per method, based on the initial measurements: compiled analytical custom Newton, compiled analytical trust-exact and compiled AD BFGS. All use standardized features. This selection is provisional and is not a claim that these backends are optimal at every problem size.</p>
-<div id="eb759dd2" class="cell" data-execution_count="28">
+<div id="51cd5f3d" class="cell" data-execution_count="28">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb34"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a>optimized_results <span class="op">=</span> comparison[</span>
 <span id="cb34-2"><a href="#cb34-2" aria-hidden="true" tabindex="-1"></a>    comparison[<span class="st">"JIT"</span>] <span class="op">&amp;</span> comparison[<span class="st">"Scaling"</span>].eq(<span class="st">"Standardized"</span>)</span>
 <span id="cb34-3"><a href="#cb34-3" aria-hidden="true" tabindex="-1"></a>].copy()</span>
@@ -1829,7 +1829,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <span id="cb34-6"><a href="#cb34-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Method"</span>, <span class="st">"Runtime (ms)"</span>, <span class="st">"Runtime IQR (ms)"</span>, <span class="st">"Iterations"</span>,</span>
 <span id="cb34-7"><a href="#cb34-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Moment residual"</span>, <span class="st">"Success"</span>, <span class="st">"Calibration achieved"</span></span>
 <span id="cb34-8"><a href="#cb34-8" aria-hidden="true" tabindex="-1"></a>]]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-display" data-execution_count="111">
+<div class="cell-output cell-output-display" data-execution_count="28">
 <div>
 
 
@@ -1850,8 +1850,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <tr class="odd">
 <th data-quarto-table-cell-role="th">2</th>
 <td>Custom Newton</td>
-<td>5.365412</td>
-<td>0.400407</td>
+<td>5.651790</td>
+<td>0.379116</td>
 <td>5</td>
 <td>3.254818e-14</td>
 <td>True</td>
@@ -1860,8 +1860,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <tr class="even">
 <th data-quarto-table-cell-role="th">7</th>
 <td>trust-exact</td>
-<td>4.363400</td>
-<td>0.280278</td>
+<td>4.409197</td>
+<td>0.467103</td>
 <td>5</td>
 <td>3.254948e-14</td>
 <td>True</td>
@@ -1870,8 +1870,8 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <tr class="odd">
 <th data-quarto-table-cell-role="th">12</th>
 <td>BFGS</td>
-<td>5.381257</td>
-<td>0.295698</td>
+<td>4.941396</td>
+<td>0.060558</td>
 <td>23</td>
 <td>4.740144e-09</td>
 <td>True</td>
@@ -1944,7 +1944,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 </section>
 <section id="benchmarking-the-primal-formulation" class="level3">
 <h3 class="anchored" data-anchor-id="benchmarking-the-primal-formulation">9.2 Benchmarking the primal formulation</h3>
-<div id="44f05650" class="cell" data-execution_count="29">
+<div id="96156ce3" class="cell" data-execution_count="29">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb35"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> benchmark_primal(features, targets, prior,</span>
 <span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a>                     repetitions<span class="op">=</span><span class="dv">3</span>, moment_tolerance<span class="op">=</span><span class="fl">1e-8</span>):</span>
 <span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a>    standardized_features, standardized_targets, _ <span class="op">=</span> standardize_problem(</span>
@@ -1988,7 +1988,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 </section>
 <section id="scaling-experiments" class="level3">
 <h3 class="anchored" data-anchor-id="scaling-experiments">9.3 Scaling experiments</h3>
-<div id="5ac715d3" class="cell" data-execution_count="30">
+<div id="e50ba260" class="cell" data-execution_count="30">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb36"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a>maximum_scenarios, maximum_constraints <span class="op">=</span> historical_returns.shape</span>
 <span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a>scenario_counts <span class="op">=</span> [<span class="dv">250</span>, <span class="dv">500</span>, <span class="dv">1000</span>, maximum_scenarios]</span>
 <span id="cb36-3"><a href="#cb36-3" aria-hidden="true" tabindex="-1"></a>constraint_counts <span class="op">=</span> [<span class="dv">10</span>, <span class="dv">50</span>, <span class="dv">100</span>, <span class="dv">200</span>, maximum_constraints]</span>
@@ -2050,7 +2050,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <span id="cb36-59"><a href="#cb36-59" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Condition number"</span>, <span class="st">"Runtime (ms)"</span>, <span class="st">"Iterations"</span>, <span class="st">"KL divergence"</span>,</span>
 <span id="cb36-60"><a href="#cb36-60" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Moment residual"</span>, <span class="st">"Success"</span>, <span class="st">"Calibration achieved"</span>, <span class="st">"Error"</span></span>
 <span id="cb36-61"><a href="#cb36-61" aria-hidden="true" tabindex="-1"></a>])</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-display" data-execution_count="113">
+<div class="cell-output cell-output-display" data-execution_count="30">
 <div>
 
 
@@ -2084,7 +2084,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.562904</td>
 <td>107.100477</td>
-<td>3.000995</td>
+<td>2.856980</td>
 <td>5.0</td>
 <td>0.198721</td>
 <td>5.773724e-14</td>
@@ -2101,7 +2101,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.562904</td>
 <td>107.100477</td>
-<td>1.911621</td>
+<td>1.560186</td>
 <td>4.0</td>
 <td>0.198721</td>
 <td>2.609982e-09</td>
@@ -2118,7 +2118,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.562904</td>
 <td>107.100477</td>
-<td>2.073313</td>
+<td>1.686603</td>
 <td>4.0</td>
 <td>0.198721</td>
 <td>2.609982e-09</td>
@@ -2135,7 +2135,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.562904</td>
 <td>107.100477</td>
-<td>5.459528</td>
+<td>5.064386</td>
 <td>33.0</td>
 <td>0.198721</td>
 <td>4.307516e-09</td>
@@ -2152,7 +2152,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.562904</td>
 <td>107.100477</td>
-<td>23.305592</td>
+<td>21.119888</td>
 <td>NaN</td>
 <td>0.198721</td>
 <td>2.779900e-12</td>
@@ -2169,7 +2169,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.642176</td>
 <td>80.215212</td>
-<td>2.940984</td>
+<td>2.418971</td>
 <td>4.0</td>
 <td>0.180665</td>
 <td>1.505785e-10</td>
@@ -2186,7 +2186,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.642176</td>
 <td>80.215212</td>
-<td>1.881354</td>
+<td>1.824851</td>
 <td>4.0</td>
 <td>0.180665</td>
 <td>1.505785e-10</td>
@@ -2203,7 +2203,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.642176</td>
 <td>80.215212</td>
-<td>2.111084</td>
+<td>2.022340</td>
 <td>4.0</td>
 <td>0.180665</td>
 <td>1.505785e-10</td>
@@ -2220,7 +2220,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.642176</td>
 <td>80.215212</td>
-<td>5.112199</td>
+<td>4.658017</td>
 <td>28.0</td>
 <td>0.180665</td>
 <td>5.617812e-09</td>
@@ -2237,7 +2237,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.642176</td>
 <td>80.215212</td>
-<td>45.287612</td>
+<td>42.580053</td>
 <td>NaN</td>
 <td>0.180665</td>
 <td>1.516747e-12</td>
@@ -2254,7 +2254,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.734219</td>
 <td>59.344339</td>
-<td>3.069934</td>
+<td>3.017751</td>
 <td>4.0</td>
 <td>0.151448</td>
 <td>9.759104e-11</td>
@@ -2271,7 +2271,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.734219</td>
 <td>59.344339</td>
-<td>2.433886</td>
+<td>2.470318</td>
 <td>4.0</td>
 <td>0.151448</td>
 <td>9.759103e-11</td>
@@ -2288,7 +2288,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.734219</td>
 <td>59.344339</td>
-<td>3.078660</td>
+<td>2.700879</td>
 <td>4.0</td>
 <td>0.151448</td>
 <td>9.759104e-11</td>
@@ -2305,7 +2305,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.734219</td>
 <td>59.344339</td>
-<td>4.759771</td>
+<td>4.159065</td>
 <td>23.0</td>
 <td>0.151448</td>
 <td>3.541215e-09</td>
@@ -2322,7 +2322,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.734219</td>
 <td>59.344339</td>
-<td>90.976455</td>
+<td>90.207671</td>
 <td>NaN</td>
 <td>0.151448</td>
 <td>7.877188e-13</td>
@@ -2339,7 +2339,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.770463</td>
 <td>97.148544</td>
-<td>5.461862</td>
+<td>4.666703</td>
 <td>5.0</td>
 <td>0.168328</td>
 <td>3.254818e-14</td>
@@ -2356,7 +2356,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.770463</td>
 <td>97.148544</td>
-<td>4.220754</td>
+<td>3.839758</td>
 <td>5.0</td>
 <td>0.168328</td>
 <td>3.254948e-14</td>
@@ -2373,7 +2373,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.770463</td>
 <td>97.148544</td>
-<td>5.852762</td>
+<td>5.185723</td>
 <td>5.0</td>
 <td>0.168328</td>
 <td>3.254428e-14</td>
@@ -2390,7 +2390,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.770463</td>
 <td>97.148544</td>
-<td>5.158025</td>
+<td>5.079034</td>
 <td>23.0</td>
 <td>0.168328</td>
 <td>4.740144e-09</td>
@@ -2407,7 +2407,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.770463</td>
 <td>97.148544</td>
-<td>804.185779</td>
+<td>740.387156</td>
 <td>NaN</td>
 <td>0.168328</td>
 <td>2.641572e-13</td>
@@ -2424,7 +2424,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.948494</td>
 <td>16.584906</td>
-<td>1.980128</td>
+<td>1.989679</td>
 <td>3.0</td>
 <td>0.026889</td>
 <td>5.488423e-09</td>
@@ -2441,7 +2441,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.948494</td>
 <td>16.584906</td>
-<td>1.323001</td>
+<td>1.273160</td>
 <td>3.0</td>
 <td>0.026889</td>
 <td>5.488423e-09</td>
@@ -2458,7 +2458,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.948494</td>
 <td>16.584906</td>
-<td>1.651054</td>
+<td>1.456633</td>
 <td>3.0</td>
 <td>0.026889</td>
 <td>5.488423e-09</td>
@@ -2475,7 +2475,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.948494</td>
 <td>16.584906</td>
-<td>2.038037</td>
+<td>2.080048</td>
 <td>12.0</td>
 <td>0.026889</td>
 <td>7.248640e-09</td>
@@ -2492,7 +2492,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.948494</td>
 <td>16.584906</td>
-<td>109.140335</td>
+<td>105.763599</td>
 <td>NaN</td>
 <td>0.026889</td>
 <td>2.632070e-13</td>
@@ -2509,7 +2509,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.582476</td>
 <td>1462.235364</td>
-<td>11.752263</td>
+<td>11.432300</td>
 <td>5.0</td>
 <td>0.437534</td>
 <td>4.851243e-09</td>
@@ -2526,7 +2526,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.582476</td>
 <td>1462.235364</td>
-<td>10.876757</td>
+<td>8.807454</td>
 <td>5.0</td>
 <td>0.437534</td>
 <td>3.638374e-13</td>
@@ -2543,7 +2543,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.582476</td>
 <td>1462.235364</td>
-<td>16.010336</td>
+<td>15.698354</td>
 <td>5.0</td>
 <td>0.437534</td>
 <td>3.638455e-13</td>
@@ -2560,7 +2560,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.582476</td>
 <td>1462.235364</td>
-<td>13.224793</td>
+<td>12.940680</td>
 <td>41.0</td>
 <td>0.437534</td>
 <td>5.472673e-09</td>
@@ -2577,7 +2577,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.582476</td>
 <td>1462.235364</td>
-<td>2378.925091</td>
+<td>2138.832921</td>
 <td>NaN</td>
 <td>0.437534</td>
 <td>4.223609e-13</td>
@@ -2594,7 +2594,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.238859</td>
 <td>3184.988845</td>
-<td>48.356738</td>
+<td>43.284821</td>
 <td>10.0</td>
 <td>1.138781</td>
 <td>2.098589e-12</td>
@@ -2611,7 +2611,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.238859</td>
 <td>3184.988845</td>
-<td>170.524402</td>
+<td>121.505987</td>
 <td>6.0</td>
 <td>1.138781</td>
 <td>8.432934e-12</td>
@@ -2628,7 +2628,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.238859</td>
 <td>3184.988845</td>
-<td>183.167759</td>
+<td>121.601235</td>
 <td>6.0</td>
 <td>1.138781</td>
 <td>8.432932e-12</td>
@@ -2645,7 +2645,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.238859</td>
 <td>3184.988845</td>
-<td>78.881097</td>
+<td>69.514862</td>
 <td>65.0</td>
 <td>1.138782</td>
 <td>4.918200e-09</td>
@@ -2662,7 +2662,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>1.0</td>
 <td>0.238859</td>
 <td>3184.988845</td>
-<td>4514.551828</td>
+<td>4281.424311</td>
 <td>NaN</td>
 <td>1.138781</td>
 <td>4.981202e-13</td>
@@ -2679,7 +2679,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>0.5</td>
 <td>0.116942</td>
 <td>45316.040693</td>
-<td>110.164914</td>
+<td>108.748512</td>
 <td>7.0</td>
 <td>1.119724</td>
 <td>7.705357e-13</td>
@@ -2696,7 +2696,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>0.5</td>
 <td>0.116942</td>
 <td>45316.040693</td>
-<td>572.059700</td>
+<td>575.338398</td>
 <td>7.0</td>
 <td>1.119724</td>
 <td>1.300147e-10</td>
@@ -2713,7 +2713,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>0.5</td>
 <td>0.116942</td>
 <td>45316.040693</td>
-<td>701.435666</td>
+<td>650.541884</td>
 <td>7.0</td>
 <td>1.119724</td>
 <td>1.300148e-10</td>
@@ -2730,7 +2730,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>0.5</td>
 <td>0.116942</td>
 <td>45316.040693</td>
-<td>825.641902</td>
+<td>607.978793</td>
 <td>122.0</td>
 <td>1.119724</td>
 <td>5.065504e-09</td>
@@ -2747,7 +2747,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 <td>0.5</td>
 <td>0.116942</td>
 <td>45316.040693</td>
-<td>14708.805960</td>
+<td>14648.702614</td>
 <td>NaN</td>
 <td>1.119724</td>
 <td>2.551194e-12</td>
@@ -2762,7 +2762,7 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 </div>
 </div>
 <p>We retain failed calibrations in the results table. For the runtime plots, only successfully terminated solutions satisfying the original-unit calibration criterion are compared. Missing points therefore indicate that no qualifying runtime is available, not zero runtime. The CVXPY iteration count is omitted because our reference function returns only the posterior.</p>
-<div id="62c401bc" class="cell" data-execution_count="31">
+<div id="dfb3bec9" class="cell" data-execution_count="31">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb37"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> matplotlib.pyplot <span class="im">as</span> plt</span>
 <span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a>plot_results <span class="op">=</span> scaling_results.copy()</span>
@@ -2805,16 +2805,396 @@ Standardized condition number: 97.14854448569974 eigenvalue range: (np.float64(0
 </div>
 </div>
 </div>
-<!-- Interpret the measured results:
-- How does runtime change with n at fixed k, and with k at fixed n?
-- Does BFGS become competitive as Hessian construction grows more expensive?
-- How does the runtime ratio between analytical and AD trust-exact change
-  with n and k? Do their iteration counts and achieved accuracy agree?
-- How does the CVXPY reference compare when n is much larger than k?
-- Do KL values agree within each problem? Note any residual or solver failures.
-- Could changes in feasibility margin, adjustment scale, conditioning or
-  iteration count explain the observed runtime trends?
-Do not infer asymptotic complexity from a small finite set of timings. -->
+</section>
+</section>
+<section id="numerical-precision-float32-versus-float64" class="level2">
+<h2 class="anchored" data-anchor-id="numerical-precision-float32-versus-float64">10. Numerical precision: float32 versus float64</h2>
+<p>Section 9 revealed that the initial standardized Hessian becomes increasingly ill-conditioned as the number of constraints grows. We now investigate whether lower-precision arithmetic reduces runtime without compromising calibration accuracy.</p>
+<section id="experimental-design-1" class="level3">
+<h3 class="anchored" data-anchor-id="experimental-design-1">10.1 Experimental design</h3>
+<p>The machine epsilon (the spacing between 1 and the next larger representable number) is approximately <span class="math inline">\(1.19\times10^{-7}\)</span> for float32 and <span class="math inline">\(2.22\times10^{-16}\)</span> for float64. For the Newton system <span class="math inline">\(Hd=-g\)</span>, the quantity <span class="math inline">\(\kappa_2(H)\epsilon_{\mathrm{machine}}\)</span> provides a rough indication of sensitivity to rounding errors in linear solves. It is not a bound on the final calibration residual. At the largest problem size in Section 9, the initial condition number was approximately <span class="math inline">\(4.53\times10^4\)</span>.</p>
+<p>We use compiled custom Newton, fixing the number of scenarios at 2,510 and varying the number of constraints (50, 200 and 469). We exclude SciPy and CVXPY here because their internal arithmetic is not controlled solely by the dtype of the input JAX arrays. Restricting the experiment to one algorithm isolates the effect of numerical precision.</p>
+<p>For each problem, we construct and standardize the inputs in float64, then cast them to the required dtype. Both precisions use identical initial multipliers, step-selection rules and iteration limits. We compare two original-unit tolerances, <span class="math inline">\(10^{-8}\)</span> (our existing criterion) and <span class="math inline">\(10^{-6}\)</span> (a relaxed criterion), applying each to both precisions. This lets us distinguish failure at the strict tolerance from performance at a common, less demanding tolerance.</p>
+<p>As before, the internal gradient threshold is the requested moment tolerance divided by the largest original feature standard deviation. We evaluate the returned probabilities against the original float64 features, targets and prior, without renormalizing them. This prevents lower-precision diagnostic arithmetic from masking numerical errors. A solver may satisfy its internal gradient criterion but fail the independent moment or normalization check. We record these separately.</p>
+</section>
+<section id="precision-benchmark" class="level3">
+<h3 class="anchored" data-anchor-id="precision-benchmark">10.2 Precision benchmark</h3>
+<div id="8a1dbe4c" class="cell" data-execution_count="32">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb38"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> benchmark_precision(standardized_features, standardized_targets,</span>
+<span id="cb38-2"><a href="#cb38-2" aria-hidden="true" tabindex="-1"></a>                        original_features, original_targets, original_prior,</span>
+<span id="cb38-3"><a href="#cb38-3" aria-hidden="true" tabindex="-1"></a>                        volatilities, dtype, moment_tolerance, repetitions<span class="op">=</span><span class="dv">3</span>):</span>
+<span id="cb38-4"><a href="#cb38-4" aria-hidden="true" tabindex="-1"></a>    solver_features <span class="op">=</span> jnp.asarray(standardized_features, dtype<span class="op">=</span>dtype)</span>
+<span id="cb38-5"><a href="#cb38-5" aria-hidden="true" tabindex="-1"></a>    solver_targets <span class="op">=</span> jnp.asarray(standardized_targets, dtype<span class="op">=</span>dtype)</span>
+<span id="cb38-6"><a href="#cb38-6" aria-hidden="true" tabindex="-1"></a>    solver_prior <span class="op">=</span> jnp.asarray(original_prior, dtype<span class="op">=</span>dtype)</span>
+<span id="cb38-7"><a href="#cb38-7" aria-hidden="true" tabindex="-1"></a>    solver_log_prior <span class="op">=</span> jnp.log(solver_prior)</span>
+<span id="cb38-8"><a href="#cb38-8" aria-hidden="true" tabindex="-1"></a>    tolerance <span class="op">=</span> moment_tolerance <span class="op">/</span> <span class="bu">float</span>(np.<span class="bu">max</span>(volatilities))</span>
+<span id="cb38-9"><a href="#cb38-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-10"><a href="#cb38-10" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Verify the dtype of the actual derivative and linear-solve kernels.</span></span>
+<span id="cb38-11"><a href="#cb38-11" aria-hidden="true" tabindex="-1"></a>    initial_multipliers <span class="op">=</span> jnp.zeros(solver_features.shape[<span class="dv">1</span>], dtype<span class="op">=</span>dtype)</span>
+<span id="cb38-12"><a href="#cb38-12" aria-hidden="true" tabindex="-1"></a>    objective, gradient, hessian, _ <span class="op">=</span> compiled_analytical_evaluation(</span>
+<span id="cb38-13"><a href="#cb38-13" aria-hidden="true" tabindex="-1"></a>        initial_multipliers, solver_features, solver_log_prior, solver_targets</span>
+<span id="cb38-14"><a href="#cb38-14" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb38-15"><a href="#cb38-15" aria-hidden="true" tabindex="-1"></a>    direction <span class="op">=</span> compiled_newton_direction(hessian, gradient)</span>
+<span id="cb38-16"><a href="#cb38-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> <span class="bu">all</span>(array.dtype <span class="op">==</span> dtype <span class="cf">for</span> array <span class="kw">in</span></span>
+<span id="cb38-17"><a href="#cb38-17" aria-hidden="true" tabindex="-1"></a>               (objective, gradient, hessian, direction))</span>
+<span id="cb38-18"><a href="#cb38-18" aria-hidden="true" tabindex="-1"></a>    jax.block_until_ready((solver_features, solver_targets, solver_log_prior,</span>
+<span id="cb38-19"><a href="#cb38-19" aria-hidden="true" tabindex="-1"></a>                           objective, gradient, hessian, direction))</span>
+<span id="cb38-20"><a href="#cb38-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-21"><a href="#cb38-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> solve():</span>
+<span id="cb38-22"><a href="#cb38-22" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> custom_newton(</span>
+<span id="cb38-23"><a href="#cb38-23" aria-hidden="true" tabindex="-1"></a>            solver_features, solver_log_prior, solver_targets,</span>
+<span id="cb38-24"><a href="#cb38-24" aria-hidden="true" tabindex="-1"></a>            tolerance<span class="op">=</span>tolerance, maximum_iterations<span class="op">=</span><span class="dv">100</span>, compiled<span class="op">=</span><span class="va">True</span></span>
+<span id="cb38-25"><a href="#cb38-25" aria-hidden="true" tabindex="-1"></a>        )</span>
+<span id="cb38-26"><a href="#cb38-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-27"><a href="#cb38-27" aria-hidden="true" tabindex="-1"></a>    row <span class="op">=</span> {<span class="st">"Precision"</span>: np.dtype(dtype).name, <span class="st">"Tolerance"</span>: moment_tolerance}</span>
+<span id="cb38-28"><a href="#cb38-28" aria-hidden="true" tabindex="-1"></a>    runtimes <span class="op">=</span> []</span>
+<span id="cb38-29"><a href="#cb38-29" aria-hidden="true" tabindex="-1"></a>    <span class="cf">try</span>:</span>
+<span id="cb38-30"><a href="#cb38-30" aria-hidden="true" tabindex="-1"></a>        jax.block_until_ready(solve()[<span class="dv">0</span>])  <span class="co"># Excluded warm-up</span></span>
+<span id="cb38-31"><a href="#cb38-31" aria-hidden="true" tabindex="-1"></a>        <span class="cf">for</span> repetition <span class="kw">in</span> <span class="bu">range</span>(repetitions):</span>
+<span id="cb38-32"><a href="#cb38-32" aria-hidden="true" tabindex="-1"></a>            start_time <span class="op">=</span> perf_counter()</span>
+<span id="cb38-33"><a href="#cb38-33" aria-hidden="true" tabindex="-1"></a>            multipliers, iterations <span class="op">=</span> solve()</span>
+<span id="cb38-34"><a href="#cb38-34" aria-hidden="true" tabindex="-1"></a>            jax.block_until_ready(multipliers)</span>
+<span id="cb38-35"><a href="#cb38-35" aria-hidden="true" tabindex="-1"></a>            runtimes.append(<span class="dv">1000</span> <span class="op">*</span> (perf_counter() <span class="op">-</span> start_time))</span>
+<span id="cb38-36"><a href="#cb38-36" aria-hidden="true" tabindex="-1"></a>    <span class="cf">except</span> <span class="pp">RuntimeError</span> <span class="im">as</span> error:</span>
+<span id="cb38-37"><a href="#cb38-37" aria-hidden="true" tabindex="-1"></a>        <span class="co"># The existing solver raises rather than returning its last iterate.</span></span>
+<span id="cb38-38"><a href="#cb38-38" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> {<span class="op">**</span>row, <span class="st">"Success"</span>: <span class="va">False</span>, <span class="st">"Calibration achieved"</span>: <span class="va">False</span>,</span>
+<span id="cb38-39"><a href="#cb38-39" aria-hidden="true" tabindex="-1"></a>                <span class="st">"Meets strict tolerance"</span>: <span class="va">False</span>, <span class="st">"Error"</span>: <span class="bu">str</span>(error)}, <span class="va">None</span></span>
+<span id="cb38-40"><a href="#cb38-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-41"><a href="#cb38-41" aria-hidden="true" tabindex="-1"></a>    native_posterior <span class="op">=</span> posterior_probabilities(</span>
+<span id="cb38-42"><a href="#cb38-42" aria-hidden="true" tabindex="-1"></a>        multipliers, solver_features, solver_log_prior</span>
+<span id="cb38-43"><a href="#cb38-43" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb38-44"><a href="#cb38-44" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> multipliers.dtype <span class="op">==</span> native_posterior.dtype <span class="op">==</span> dtype</span>
+<span id="cb38-45"><a href="#cb38-45" aria-hidden="true" tabindex="-1"></a>    posterior <span class="op">=</span> np.asarray(native_posterior, dtype<span class="op">=</span>np.float64)</span>
+<span id="cb38-46"><a href="#cb38-46" aria-hidden="true" tabindex="-1"></a>    moment_residual <span class="op">=</span> np.<span class="bu">max</span>(np.<span class="bu">abs</span>(original_features.T <span class="op">@</span> posterior</span>
+<span id="cb38-47"><a href="#cb38-47" aria-hidden="true" tabindex="-1"></a>                                   <span class="op">-</span> original_targets))</span>
+<span id="cb38-48"><a href="#cb38-48" aria-hidden="true" tabindex="-1"></a>    normalization_error <span class="op">=</span> <span class="bu">abs</span>(posterior.<span class="bu">sum</span>() <span class="op">-</span> <span class="dv">1</span>)</span>
+<span id="cb38-49"><a href="#cb38-49" aria-hidden="true" tabindex="-1"></a>    valid_probabilities <span class="op">=</span> (np.isfinite(posterior).<span class="bu">all</span>()</span>
+<span id="cb38-50"><a href="#cb38-50" aria-hidden="true" tabindex="-1"></a>                           <span class="kw">and</span> np.<span class="bu">all</span>(posterior <span class="op">&gt;=</span> <span class="dv">0</span>))</span>
+<span id="cb38-51"><a href="#cb38-51" aria-hidden="true" tabindex="-1"></a>    maximum_residual <span class="op">=</span> <span class="bu">max</span>(moment_residual, normalization_error)</span>
+<span id="cb38-52"><a href="#cb38-52" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-53"><a href="#cb38-53" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> {</span>
+<span id="cb38-54"><a href="#cb38-54" aria-hidden="true" tabindex="-1"></a>        <span class="op">**</span>row,</span>
+<span id="cb38-55"><a href="#cb38-55" aria-hidden="true" tabindex="-1"></a>        <span class="st">"Runtime (ms)"</span>: np.median(runtimes),</span>
+<span id="cb38-56"><a href="#cb38-56" aria-hidden="true" tabindex="-1"></a>        <span class="st">"Runtime IQR (ms)"</span>: np.percentile(runtimes, <span class="dv">75</span>) <span class="op">-</span> np.percentile(runtimes, <span class="dv">25</span>),</span>
+<span id="cb38-57"><a href="#cb38-57" aria-hidden="true" tabindex="-1"></a>        <span class="st">"Iterations"</span>: iterations,</span>
+<span id="cb38-58"><a href="#cb38-58" aria-hidden="true" tabindex="-1"></a>        <span class="st">"Moment residual"</span>: moment_residual,</span>
+<span id="cb38-59"><a href="#cb38-59" aria-hidden="true" tabindex="-1"></a>        <span class="st">"Normalization error"</span>: normalization_error,</span>
+<span id="cb38-60"><a href="#cb38-60" aria-hidden="true" tabindex="-1"></a>        <span class="st">"KL objective"</span>: np.<span class="bu">sum</span>(rel_entr(posterior, original_prior)),</span>
+<span id="cb38-61"><a href="#cb38-61" aria-hidden="true" tabindex="-1"></a>        <span class="st">"Success"</span>: <span class="va">True</span>,</span>
+<span id="cb38-62"><a href="#cb38-62" aria-hidden="true" tabindex="-1"></a>        <span class="st">"Calibration achieved"</span>: <span class="bu">bool</span>(valid_probabilities <span class="kw">and</span> maximum_residual <span class="op">&lt;=</span> moment_tolerance),</span>
+<span id="cb38-63"><a href="#cb38-63" aria-hidden="true" tabindex="-1"></a>        <span class="st">"Meets strict tolerance"</span>: <span class="bu">bool</span>(valid_probabilities <span class="kw">and</span> maximum_residual <span class="op">&lt;=</span> <span class="fl">1e-8</span>)</span>
+<span id="cb38-64"><a href="#cb38-64" aria-hidden="true" tabindex="-1"></a>    }, posterior</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<p>We use the same problems and seed as Section 9, so the two precision variants receive the same feasible targets at each dimension. We also compare the returned probabilities with the strict float64 solution using their <span class="math inline">\(L_1\)</span> distance. The reported KL objective is evaluated on the returned weights; if normalization fails, it should not be treated as the divergence of an exactly normalized distribution.</p>
+<div id="06006797" class="cell" data-execution_count="33">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb39"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a>precision_records <span class="op">=</span> []</span>
+<span id="cb39-2"><a href="#cb39-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb39-3"><a href="#cb39-3" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> number_of_constraints <span class="kw">in</span> [<span class="dv">50</span>, <span class="dv">200</span>, historical_returns.shape[<span class="dv">1</span>]]:</span>
+<span id="cb39-4"><a href="#cb39-4" aria-hidden="true" tabindex="-1"></a>    problem <span class="op">=</span> construct_calibration_problem(</span>
+<span id="cb39-5"><a href="#cb39-5" aria-hidden="true" tabindex="-1"></a>        historical_returns, historical_returns.shape[<span class="dv">0</span>], number_of_constraints,</span>
+<span id="cb39-6"><a href="#cb39-6" aria-hidden="true" tabindex="-1"></a>        maximum_adjustment<span class="op">=</span><span class="fl">0.1</span>, seed<span class="op">=</span><span class="dv">42</span></span>
+<span id="cb39-7"><a href="#cb39-7" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb39-8"><a href="#cb39-8" aria-hidden="true" tabindex="-1"></a>    original_features <span class="op">=</span> np.asarray(problem[<span class="st">"features"</span>], dtype<span class="op">=</span>np.float64)</span>
+<span id="cb39-9"><a href="#cb39-9" aria-hidden="true" tabindex="-1"></a>    original_targets <span class="op">=</span> np.asarray(problem[<span class="st">"targets"</span>], dtype<span class="op">=</span>np.float64)</span>
+<span id="cb39-10"><a href="#cb39-10" aria-hidden="true" tabindex="-1"></a>    original_prior <span class="op">=</span> np.asarray(problem[<span class="st">"prior"</span>], dtype<span class="op">=</span>np.float64)</span>
+<span id="cb39-11"><a href="#cb39-11" aria-hidden="true" tabindex="-1"></a>    scaled_features, scaled_targets, volatilities <span class="op">=</span> standardize_problem(</span>
+<span id="cb39-12"><a href="#cb39-12" aria-hidden="true" tabindex="-1"></a>        jnp.asarray(original_features), jnp.asarray(original_targets)</span>
+<span id="cb39-13"><a href="#cb39-13" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb39-14"><a href="#cb39-14" aria-hidden="true" tabindex="-1"></a>    initial_hessian <span class="op">=</span> np.asarray(analytical_hessian(</span>
+<span id="cb39-15"><a href="#cb39-15" aria-hidden="true" tabindex="-1"></a>        jnp.zeros(number_of_constraints, dtype<span class="op">=</span>jnp.float64),</span>
+<span id="cb39-16"><a href="#cb39-16" aria-hidden="true" tabindex="-1"></a>        scaled_features, jnp.log(jnp.asarray(original_prior))</span>
+<span id="cb39-17"><a href="#cb39-17" aria-hidden="true" tabindex="-1"></a>    ))</span>
+<span id="cb39-18"><a href="#cb39-18" aria-hidden="true" tabindex="-1"></a>    condition_number <span class="op">=</span> np.linalg.cond(initial_hessian)</span>
+<span id="cb39-19"><a href="#cb39-19" aria-hidden="true" tabindex="-1"></a>    reference_posterior <span class="op">=</span> <span class="va">None</span></span>
+<span id="cb39-20"><a href="#cb39-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb39-21"><a href="#cb39-21" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> moment_tolerance <span class="kw">in</span> [<span class="fl">1e-8</span>, <span class="fl">1e-6</span>]:</span>
+<span id="cb39-22"><a href="#cb39-22" aria-hidden="true" tabindex="-1"></a>        <span class="cf">for</span> dtype <span class="kw">in</span> [jnp.float64, jnp.float32]:</span>
+<span id="cb39-23"><a href="#cb39-23" aria-hidden="true" tabindex="-1"></a>            result, posterior <span class="op">=</span> benchmark_precision(</span>
+<span id="cb39-24"><a href="#cb39-24" aria-hidden="true" tabindex="-1"></a>                scaled_features, scaled_targets,</span>
+<span id="cb39-25"><a href="#cb39-25" aria-hidden="true" tabindex="-1"></a>                original_features, original_targets, original_prior,</span>
+<span id="cb39-26"><a href="#cb39-26" aria-hidden="true" tabindex="-1"></a>                volatilities, dtype, moment_tolerance</span>
+<span id="cb39-27"><a href="#cb39-27" aria-hidden="true" tabindex="-1"></a>            )</span>
+<span id="cb39-28"><a href="#cb39-28" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> dtype <span class="op">==</span> jnp.float64 <span class="kw">and</span> moment_tolerance <span class="op">==</span> <span class="fl">1e-8</span>:</span>
+<span id="cb39-29"><a href="#cb39-29" aria-hidden="true" tabindex="-1"></a>                <span class="cf">if</span> result[<span class="st">"Calibration achieved"</span>]:</span>
+<span id="cb39-30"><a href="#cb39-30" aria-hidden="true" tabindex="-1"></a>                    reference_posterior <span class="op">=</span> posterior</span>
+<span id="cb39-31"><a href="#cb39-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb39-32"><a href="#cb39-32" aria-hidden="true" tabindex="-1"></a>            posterior_difference <span class="op">=</span> (</span>
+<span id="cb39-33"><a href="#cb39-33" aria-hidden="true" tabindex="-1"></a>                np.<span class="bu">sum</span>(np.<span class="bu">abs</span>(posterior <span class="op">-</span> reference_posterior))</span>
+<span id="cb39-34"><a href="#cb39-34" aria-hidden="true" tabindex="-1"></a>                <span class="cf">if</span> posterior <span class="kw">is</span> <span class="kw">not</span> <span class="va">None</span> <span class="kw">and</span> reference_posterior <span class="kw">is</span> <span class="kw">not</span> <span class="va">None</span></span>
+<span id="cb39-35"><a href="#cb39-35" aria-hidden="true" tabindex="-1"></a>                <span class="cf">else</span> np.nan</span>
+<span id="cb39-36"><a href="#cb39-36" aria-hidden="true" tabindex="-1"></a>            )</span>
+<span id="cb39-37"><a href="#cb39-37" aria-hidden="true" tabindex="-1"></a>            precision_records.append({</span>
+<span id="cb39-38"><a href="#cb39-38" aria-hidden="true" tabindex="-1"></a>                <span class="st">"k"</span>: number_of_constraints,</span>
+<span id="cb39-39"><a href="#cb39-39" aria-hidden="true" tabindex="-1"></a>                <span class="st">"Condition number"</span>: condition_number,</span>
+<span id="cb39-40"><a href="#cb39-40" aria-hidden="true" tabindex="-1"></a>                <span class="st">"Adjustment scale"</span>: problem[<span class="st">"adjustment_scale"</span>],</span>
+<span id="cb39-41"><a href="#cb39-41" aria-hidden="true" tabindex="-1"></a>                <span class="op">**</span>result,</span>
+<span id="cb39-42"><a href="#cb39-42" aria-hidden="true" tabindex="-1"></a>                <span class="st">"Posterior L1 difference"</span>: posterior_difference</span>
+<span id="cb39-43"><a href="#cb39-43" aria-hidden="true" tabindex="-1"></a>            })</span>
+<span id="cb39-44"><a href="#cb39-44" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb39-45"><a href="#cb39-45" aria-hidden="true" tabindex="-1"></a>precision_results <span class="op">=</span> pd.DataFrame(precision_records)</span>
+<span id="cb39-46"><a href="#cb39-46" aria-hidden="true" tabindex="-1"></a>precision_results.reindex(columns<span class="op">=</span>[</span>
+<span id="cb39-47"><a href="#cb39-47" aria-hidden="true" tabindex="-1"></a>    <span class="st">"k"</span>, <span class="st">"Condition number"</span>, <span class="st">"Precision"</span>, <span class="st">"Tolerance"</span>, <span class="st">"Runtime (ms)"</span>,</span>
+<span id="cb39-48"><a href="#cb39-48" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Runtime IQR (ms)"</span>, <span class="st">"Iterations"</span>, <span class="st">"Moment residual"</span>, <span class="st">"Normalization error"</span>,</span>
+<span id="cb39-49"><a href="#cb39-49" aria-hidden="true" tabindex="-1"></a>    <span class="st">"KL objective"</span>, <span class="st">"Posterior L1 difference"</span>, <span class="st">"Success"</span>, <span class="st">"Calibration achieved"</span>,</span>
+<span id="cb39-50"><a href="#cb39-50" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Meets strict tolerance"</span>, <span class="st">"Error"</span></span>
+<span id="cb39-51"><a href="#cb39-51" aria-hidden="true" tabindex="-1"></a>])</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display" data-execution_count="33">
+<div>
+
+
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th">k</th>
+<th data-quarto-table-cell-role="th">Condition number</th>
+<th data-quarto-table-cell-role="th">Precision</th>
+<th data-quarto-table-cell-role="th">Tolerance</th>
+<th data-quarto-table-cell-role="th">Runtime (ms)</th>
+<th data-quarto-table-cell-role="th">Runtime IQR (ms)</th>
+<th data-quarto-table-cell-role="th">Iterations</th>
+<th data-quarto-table-cell-role="th">Moment residual</th>
+<th data-quarto-table-cell-role="th">Normalization error</th>
+<th data-quarto-table-cell-role="th">KL objective</th>
+<th data-quarto-table-cell-role="th">Posterior L1 difference</th>
+<th data-quarto-table-cell-role="th">Success</th>
+<th data-quarto-table-cell-role="th">Calibration achieved</th>
+<th data-quarto-table-cell-role="th">Meets strict tolerance</th>
+<th data-quarto-table-cell-role="th">Error</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">0</th>
+<td>50</td>
+<td>97.148544</td>
+<td>float64</td>
+<td>1.000000e-08</td>
+<td>5.147923</td>
+<td>0.122219</td>
+<td>5.0</td>
+<td>3.254775e-14</td>
+<td>4.440892e-16</td>
+<td>0.168328</td>
+<td>0.000000e+00</td>
+<td>True</td>
+<td>True</td>
+<td>True</td>
+<td>NaN</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">1</th>
+<td>50</td>
+<td>97.148544</td>
+<td>float32</td>
+<td>1.000000e-08</td>
+<td>13.129623</td>
+<td>0.234854</td>
+<td>12.0</td>
+<td>5.377381e-09</td>
+<td>1.412891e-07</td>
+<td>0.168328</td>
+<td>3.954790e-07</td>
+<td>True</td>
+<td>False</td>
+<td>False</td>
+<td>NaN</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">2</th>
+<td>50</td>
+<td>97.148544</td>
+<td>float64</td>
+<td>1.000000e-06</td>
+<td>4.423539</td>
+<td>0.102211</td>
+<td>4.0</td>
+<td>1.093458e-08</td>
+<td>6.661338e-16</td>
+<td>0.168328</td>
+<td>4.100606e-07</td>
+<td>True</td>
+<td>True</td>
+<td>False</td>
+<td>NaN</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">3</th>
+<td>50</td>
+<td>97.148544</td>
+<td>float32</td>
+<td>1.000000e-06</td>
+<td>3.831562</td>
+<td>0.077255</td>
+<td>4.0</td>
+<td>1.048474e-08</td>
+<td>1.144108e-07</td>
+<td>0.168328</td>
+<td>5.434171e-07</td>
+<td>True</td>
+<td>True</td>
+<td>False</td>
+<td>NaN</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">4</th>
+<td>200</td>
+<td>3184.988845</td>
+<td>float64</td>
+<td>1.000000e-08</td>
+<td>48.487348</td>
+<td>0.623841</td>
+<td>10.0</td>
+<td>2.098590e-12</td>
+<td>0.000000e+00</td>
+<td>1.138781</td>
+<td>0.000000e+00</td>
+<td>True</td>
+<td>True</td>
+<td>True</td>
+<td>NaN</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">5</th>
+<td>200</td>
+<td>3184.988845</td>
+<td>float32</td>
+<td>1.000000e-08</td>
+<td>28.116308</td>
+<td>0.383432</td>
+<td>12.0</td>
+<td>8.192314e-09</td>
+<td>1.595423e-08</td>
+<td>1.138782</td>
+<td>1.467474e-06</td>
+<td>True</td>
+<td>False</td>
+<td>False</td>
+<td>NaN</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">6</th>
+<td>200</td>
+<td>3184.988845</td>
+<td>float64</td>
+<td>1.000000e-06</td>
+<td>44.326490</td>
+<td>0.735430</td>
+<td>9.0</td>
+<td>3.710864e-08</td>
+<td>2.220446e-16</td>
+<td>1.138781</td>
+<td>1.226200e-06</td>
+<td>True</td>
+<td>True</td>
+<td>False</td>
+<td>NaN</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">7</th>
+<td>200</td>
+<td>3184.988845</td>
+<td>float32</td>
+<td>1.000000e-06</td>
+<td>22.056741</td>
+<td>1.214159</td>
+<td>9.0</td>
+<td>3.279176e-08</td>
+<td>2.421830e-07</td>
+<td>1.138781</td>
+<td>2.000993e-06</td>
+<td>True</td>
+<td>True</td>
+<td>False</td>
+<td>NaN</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">8</th>
+<td>469</td>
+<td>45316.040693</td>
+<td>float64</td>
+<td>1.000000e-08</td>
+<td>117.642179</td>
+<td>1.140357</td>
+<td>7.0</td>
+<td>7.705363e-13</td>
+<td>2.220446e-16</td>
+<td>1.119724</td>
+<td>0.000000e+00</td>
+<td>True</td>
+<td>True</td>
+<td>True</td>
+<td>NaN</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">9</th>
+<td>469</td>
+<td>45316.040693</td>
+<td>float32</td>
+<td>1.000000e-08</td>
+<td>NaN</td>
+<td>NaN</td>
+<td>NaN</td>
+<td>NaN</td>
+<td>NaN</td>
+<td>NaN</td>
+<td>NaN</td>
+<td>False</td>
+<td>False</td>
+<td>False</td>
+<td>Maximum iterations reached</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">10</th>
+<td>469</td>
+<td>45316.040693</td>
+<td>float64</td>
+<td>1.000000e-06</td>
+<td>105.927751</td>
+<td>1.705268</td>
+<td>6.0</td>
+<td>2.026757e-08</td>
+<td>2.220446e-16</td>
+<td>1.119724</td>
+<td>1.366236e-06</td>
+<td>True</td>
+<td>True</td>
+<td>False</td>
+<td>NaN</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">11</th>
+<td>469</td>
+<td>45316.040693</td>
+<td>float32</td>
+<td>1.000000e-06</td>
+<td>42.509843</td>
+<td>0.629933</td>
+<td>6.0</td>
+<td>2.962142e-08</td>
+<td>1.986181e-07</td>
+<td>1.119724</td>
+<td>2.904103e-06</td>
+<td>True</td>
+<td>True</td>
+<td>False</td>
+<td>NaN</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+</div>
+</div>
+<!-- Interpretation after execution:
+Compare float32 and float64 at the same problem and tolerance.
+Does float32 satisfy the original 1e-8 criterion? If not, distinguish
+solver failure from moment or normalization errors. Compare runtime
+only for successful calibrations at the same tolerance. How does the
+posterior L1 difference change with conditioning? Avoid treating the
+initial condition number as a prediction of the final calibration error.
+A missing runtime/residual means the solver raised, not a zero value.
+-->
 </section>
 </section>
 

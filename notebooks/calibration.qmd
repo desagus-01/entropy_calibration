@@ -1925,14 +1925,184 @@ for varying_dimension, fixed_dimension, fixed_value in [
     plt.show()
 ```
 
-<!-- Interpret the measured results:
-- How does runtime change with n at fixed k, and with k at fixed n?
-- Does BFGS become competitive as Hessian construction grows more expensive?
-- How does the runtime ratio between analytical and AD trust-exact change
-  with n and k? Do their iteration counts and achieved accuracy agree?
-- How does the CVXPY reference compare when n is much larger than k?
-- Do KL values agree within each problem? Note any residual or solver failures.
-- Could changes in feasibility margin, adjustment scale, conditioning or
-  iteration count explain the observed runtime trends?
-Do not infer asymptotic complexity from a small finite set of timings. -->
+
+## 10. Numerical precision: float32 versus float64
+
+Section 9 revealed that the initial standardized Hessian becomes
+increasingly ill-conditioned as the number of constraints grows.
+We now investigate whether lower-precision arithmetic reduces runtime
+without compromising calibration accuracy.
+
+### 10.1 Experimental design
+
+The machine epsilon (the spacing between 1 and the next larger
+representable number) is approximately $1.19\times10^{-7}$ for float32
+and $2.22\times10^{-16}$ for float64. For the Newton system
+$Hd=-g$, the quantity $\kappa_2(H)\epsilon_{\mathrm{machine}}$
+provides a rough indication of sensitivity to rounding errors in
+linear solves. It is not a bound on the final calibration residual.
+At the largest problem size in Section 9, the initial condition number
+was approximately $4.53\times10^4$.
+
+We use compiled custom Newton, fixing the number of scenarios at 2,510
+and varying the number of constraints (50, 200 and 469). We exclude
+SciPy and CVXPY here because their internal arithmetic is not controlled
+solely by the dtype of the input JAX arrays. Restricting the experiment
+to one algorithm isolates the effect of numerical precision.
+
+For each problem, we construct and standardize the inputs in float64,
+then cast them to the required dtype. Both precisions use identical
+initial multipliers, step-selection rules and iteration limits.
+We compare two original-unit tolerances, $10^{-8}$ (our existing
+criterion) and $10^{-6}$ (a relaxed criterion), applying each to both
+precisions. This lets us distinguish failure at the strict tolerance
+from performance at a common, less demanding tolerance.
+
+As before, the internal gradient threshold is the requested moment
+tolerance divided by the largest original feature standard deviation.
+We evaluate the returned probabilities against the original float64
+features, targets and prior, without renormalizing them. This prevents
+lower-precision diagnostic arithmetic from masking numerical errors.
+A solver may satisfy its internal gradient criterion but fail the
+independent moment or normalization check. We record these separately.
+
+### 10.2 Precision benchmark
+
+```{python}
+def benchmark_precision(standardized_features, standardized_targets,
+                        original_features, original_targets, original_prior,
+                        volatilities, dtype, moment_tolerance, repetitions=3):
+    solver_features = jnp.asarray(standardized_features, dtype=dtype)
+    solver_targets = jnp.asarray(standardized_targets, dtype=dtype)
+    solver_prior = jnp.asarray(original_prior, dtype=dtype)
+    solver_log_prior = jnp.log(solver_prior)
+    tolerance = moment_tolerance / float(np.max(volatilities))
+
+    # Verify the dtype of the actual derivative and linear-solve kernels.
+    initial_multipliers = jnp.zeros(solver_features.shape[1], dtype=dtype)
+    objective, gradient, hessian, _ = compiled_analytical_evaluation(
+        initial_multipliers, solver_features, solver_log_prior, solver_targets
+    )
+    direction = compiled_newton_direction(hessian, gradient)
+    assert all(array.dtype == dtype for array in
+               (objective, gradient, hessian, direction))
+    jax.block_until_ready((solver_features, solver_targets, solver_log_prior,
+                           objective, gradient, hessian, direction))
+
+    def solve():
+        return custom_newton(
+            solver_features, solver_log_prior, solver_targets,
+            tolerance=tolerance, maximum_iterations=100, compiled=True
+        )
+
+    row = {"Precision": np.dtype(dtype).name, "Tolerance": moment_tolerance}
+    runtimes = []
+    try:
+        jax.block_until_ready(solve()[0])  # Excluded warm-up
+        for repetition in range(repetitions):
+            start_time = perf_counter()
+            multipliers, iterations = solve()
+            jax.block_until_ready(multipliers)
+            runtimes.append(1000 * (perf_counter() - start_time))
+    except RuntimeError as error:
+        # The existing solver raises rather than returning its last iterate.
+        return {**row, "Success": False, "Calibration achieved": False,
+                "Meets strict tolerance": False, "Error": str(error)}, None
+
+    native_posterior = posterior_probabilities(
+        multipliers, solver_features, solver_log_prior
+    )
+    assert multipliers.dtype == native_posterior.dtype == dtype
+    posterior = np.asarray(native_posterior, dtype=np.float64)
+    moment_residual = np.max(np.abs(original_features.T @ posterior
+                                   - original_targets))
+    normalization_error = abs(posterior.sum() - 1)
+    valid_probabilities = (np.isfinite(posterior).all()
+                           and np.all(posterior >= 0))
+    maximum_residual = max(moment_residual, normalization_error)
+
+    return {
+        **row,
+        "Runtime (ms)": np.median(runtimes),
+        "Runtime IQR (ms)": np.percentile(runtimes, 75) - np.percentile(runtimes, 25),
+        "Iterations": iterations,
+        "Moment residual": moment_residual,
+        "Normalization error": normalization_error,
+        "KL objective": np.sum(rel_entr(posterior, original_prior)),
+        "Success": True,
+        "Calibration achieved": bool(valid_probabilities and maximum_residual <= moment_tolerance),
+        "Meets strict tolerance": bool(valid_probabilities and maximum_residual <= 1e-8)
+    }, posterior
+```
+
+We use the same problems and seed as Section 9, so the two precision
+variants receive the same feasible targets at each dimension. We also
+compare the returned probabilities with the strict float64 solution
+using their $L_1$ distance. The reported KL objective is evaluated on
+the returned weights; if normalization fails, it should not be treated
+as the divergence of an exactly normalized distribution.
+
+```{python}
+precision_records = []
+
+for number_of_constraints in [50, 200, historical_returns.shape[1]]:
+    problem = construct_calibration_problem(
+        historical_returns, historical_returns.shape[0], number_of_constraints,
+        maximum_adjustment=0.1, seed=42
+    )
+    original_features = np.asarray(problem["features"], dtype=np.float64)
+    original_targets = np.asarray(problem["targets"], dtype=np.float64)
+    original_prior = np.asarray(problem["prior"], dtype=np.float64)
+    scaled_features, scaled_targets, volatilities = standardize_problem(
+        jnp.asarray(original_features), jnp.asarray(original_targets)
+    )
+    initial_hessian = np.asarray(analytical_hessian(
+        jnp.zeros(number_of_constraints, dtype=jnp.float64),
+        scaled_features, jnp.log(jnp.asarray(original_prior))
+    ))
+    condition_number = np.linalg.cond(initial_hessian)
+    reference_posterior = None
+
+    for moment_tolerance in [1e-8, 1e-6]:
+        for dtype in [jnp.float64, jnp.float32]:
+            result, posterior = benchmark_precision(
+                scaled_features, scaled_targets,
+                original_features, original_targets, original_prior,
+                volatilities, dtype, moment_tolerance
+            )
+            if dtype == jnp.float64 and moment_tolerance == 1e-8:
+                if result["Calibration achieved"]:
+                    reference_posterior = posterior
+
+            posterior_difference = (
+                np.sum(np.abs(posterior - reference_posterior))
+                if posterior is not None and reference_posterior is not None
+                else np.nan
+            )
+            precision_records.append({
+                "k": number_of_constraints,
+                "Condition number": condition_number,
+                "Adjustment scale": problem["adjustment_scale"],
+                **result,
+                "Posterior L1 difference": posterior_difference
+            })
+
+precision_results = pd.DataFrame(precision_records)
+precision_results.reindex(columns=[
+    "k", "Condition number", "Precision", "Tolerance", "Runtime (ms)",
+    "Runtime IQR (ms)", "Iterations", "Moment residual", "Normalization error",
+    "KL objective", "Posterior L1 difference", "Success", "Calibration achieved",
+    "Meets strict tolerance", "Error"
+])
+```
+
+<!-- Interpretation after execution:
+Compare float32 and float64 at the same problem and tolerance.
+Does float32 satisfy the original 1e-8 criterion? If not, distinguish
+solver failure from moment or normalization errors. Compare runtime
+only for successful calibrations at the same tolerance. How does the
+posterior L1 difference change with conditioning? Avoid treating the
+initial condition number as a prediction of the final calibration error.
+A missing runtime/residual means the solver raised, not a zero value.
+-->
 
