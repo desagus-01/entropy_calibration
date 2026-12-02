@@ -1,0 +1,19 @@
+---
+title: "aaa"
+format: html
+jupyter: python3
+---
+
+
+```{python}
+import polars as pl
+
+df = pl.read_parquet("../data/sp500_returns.parquet")
+
+# 1. drop rows where every data column is null (ignore the Date index)
+df = df.filter(~pl.all_horizontal(pl.exclude("Date").is_null()))
+
+# 2. drop columns that still contain at least one null
+df = df.drop([c for c in df.columns if df[c].null_count() > 0])
+df
+```
