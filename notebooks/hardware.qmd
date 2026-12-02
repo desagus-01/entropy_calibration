@@ -1,0 +1,187 @@
+---
+title: "Entropy calibration: formulation and computation"
+format: html
+jupyter: python3
+---
+
+# 11. CPU versus GPU performance
+
+The previous experiments varied the problem dimensions and arithmetic precision on the CPU. This experiment compares the same compiled analytical Newton method on CPU and GPU, fixing $n=2510$ and varying $k\in\{50,200,469\}$. Both precisions use a calibration tolerance of $10^{-6}$, since both achieved calibration at this tolerance in Section 10.
+
+## 11.1 Experimental setup
+
+The experiment is executed separately using `src/benchmark_cpu_gpu.py` on a single GPU-enabled SCF compute node. Inputs are prepared in float64 on the CPU before casting and transferring to the selected device. The reported timings are medians of five warm solves, synchronized before stopping the timer. Problem construction, input transfers, warm-up and posterior validation are excluded; synchronization within the solver is retained. Matrix multiplication precision is set to `highest` on both devices. The complete environment record is retained with the results. The CPU and GPU share the SCF software environment, which differs from the local environment in Sections 9–10.
+
+```{python}
+#| label: load-hardware-results
+from pathlib import Path
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from IPython.display import display
+
+# Quarto document in notebooks/. Pin the completed SCF run.
+hardware_run = Path("../data/cpu_gpu_5273755")
+
+hardware_results = pd.read_csv(hardware_run / "cpu_gpu_results.csv")
+hardware_environment = (hardware_run / "cpu_gpu_environment.txt").read_text()
+
+# Confirm a complete, unique experimental grid; retain unsuccessful solves.
+hardware_keys = ["n", "k", "Precision", "Device"]
+expected_grid = pd.MultiIndex.from_product(
+    [[2510], [50, 200, 469], ["float32", "float64"], ["cpu", "gpu"]],
+    names=hardware_keys
+)
+observed_grid = pd.MultiIndex.from_frame(hardware_results[hardware_keys])
+if (not observed_grid.is_unique or len(observed_grid) != len(expected_grid)
+        or len(expected_grid.difference(observed_grid))):
+    raise ValueError("Incomplete or unexpected hardware experiment grid.")
+
+hardware_tolerance = 1e-6
+hardware_repetitions = 5
+# Some diagnostic columns can be absent if every configuration failed.
+for column in ["Runtime (ms)", "Runtime IQR (ms)", "Iterations",
+               "Moment residual", "Normalization error", "KL expression",
+               "L1 vs CPU float64", "L1 vs same-dtype CPU", "GPU speedup"]:
+    if column not in hardware_results:
+        hardware_results[column] = np.nan
+
+hardware_results["Valid"] = (
+    hardware_results["Success"].eq(True)
+    & hardware_results["Calibration achieved"].eq(True)
+    & hardware_results["Timed solves"].eq(hardware_repetitions)
+    & hardware_results["Moment residual"].between(0, hardware_tolerance)
+    & hardware_results["Normalization error"].between(0, hardware_tolerance)
+    & np.isfinite(hardware_results["Runtime (ms)"])
+    & hardware_results["Runtime (ms)"].gt(0)
+)
+
+# Report actual environment, not the requested GPU model alone.
+environment_keys = ["Model name", "GPU", "Slurm CPUs per task",
+                    "Python", "JAX", "jaxlib", "Matmul precision", "Slurm job"]
+environment_values = {}
+for line in hardware_environment.splitlines():
+    key, sep, value = line.partition(":")
+    if sep and key.strip() in environment_keys:
+        environment_values.setdefault(key.strip(), value.strip())
+
+display(pd.DataFrame({"Value": pd.Series(environment_values)}).reindex(environment_keys).dropna())
+```
+
+## 11.2 Computational performance
+
+Define the GPU speedup at a fixed precision as
+
+$$
+S(k)=\frac{T_{\mathrm{CPU}}(k)}{T_{\mathrm{GPU}}(k)},
+$$
+
+where $T$ is the median warm-solve runtime. Values greater than one indicate faster GPU execution. We compute speedups only when both configurations achieve the common calibration tolerance. For the effect of precision on each device, we use $T_{\mathrm{float64}}/T_{\mathrm{float32}}$. The runtime divided by the median reported iteration count is a descriptive approximation, not a separately timed iteration cost: backtracking and the final convergence evaluation also contribute to runtime.
+
+```{python}
+#| label: hardware-performance
+#| tbl-cap: "Warm-solve runtime, iteration counts and approximate runtime per iteration."
+hardware_results = hardware_results.sort_values(["k", "Precision", "Device"])
+hardware_results["Runtime / iteration (ms)"] = (
+    hardware_results["Runtime (ms)"]
+    / hardware_results["Iterations"].where(hardware_results["Iterations"] > 0)
+).where(hardware_results["Valid"])
+performance_columns = ["k", "Precision", "Device", "Runtime (ms)",
+                       "Runtime IQR (ms)", "Iterations",
+                       "Runtime / iteration (ms)", "Valid"]
+display(hardware_results[performance_columns].reset_index(drop=True).round(3))
+
+# Mask invalid results before computing paired ratios.
+hardware_times = hardware_results.assign(
+    valid_time=hardware_results["Runtime (ms)"].where(hardware_results["Valid"])
+)
+device_times = hardware_times.pivot(index=["k", "Precision"],
+                                    columns="Device", values="valid_time")
+gpu_speedup = (device_times["cpu"] / device_times["gpu"]).rename("GPU speedup")
+precision_times = hardware_times.pivot(index=["k", "Device"],
+                                       columns="Precision", values="valid_time")
+precision_speedup = (precision_times["float64"] / precision_times["float32"]).rename("FP32 speedup")
+```
+
+```{python}
+#| label: fig-hardware-speedup
+#| fig-cap: "GPU acceleration at fixed precision (left) and float32 acceleration at fixed device (right). Ratios above one favor the GPU or float32, respectively. Missing points indicate incomparable configurations."
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), constrained_layout=True)
+
+for precision, values in gpu_speedup.groupby(level="Precision"):
+    values = values.droplevel("Precision").sort_index()
+    axes[0].plot(values.index, values, marker="o", label=precision)
+
+for device, values in precision_speedup.groupby(level="Device"):
+    values = values.droplevel("Device").sort_index()
+    axes[1].plot(values.index, values, marker="o", label=device.upper())
+
+for ax, title, ylabel in zip(
+    axes, ["Hardware speedup", "Precision speedup"],
+    ["CPU / GPU runtime", "Float64 / float32 runtime"]
+):
+    ax.axhline(1, linestyle="--", linewidth=1, color="gray")
+    ax.set(xlabel="Number of constraints ($k$)", ylabel=ylabel, title=title,
+           xticks=[50, 200, 469])
+    ax.legend(frameon=False)
+    ax.grid(alpha=0.2)
+plt.show()
+```
+
+<!-- Evidence notes for your interpretation (SCF job 5273755, rounded):
+- GPU speedup (FP32, FP64): k=50 (0.19, 0.73); k=200 (1.05, 2.65); k=469 (4.28, 11.69).
+- k=200 FP32: medians 62.750 vs 59.844 ms; CPU IQR 32.071 ms. Do not claim a reliable speed advantage from this small median difference.
+- CPU float32 speedup: 1.46, 2.49, 2.90. GPU float32 speedup: 0.38, 0.98, 1.06. The k=50 GPU FP32 solve uses six iterations vs four for FP64; iteration count alone does not explain all the difference.
+- k=469 GPU FP32/FP64: 38.464/40.808 ms; difference small relative to IQRs (2.763/5.118 ms). A larger FP64 hardware speedup does not imply faster FP64 arithmetic on GPU.
+- GPU FP64 total runtime falls from 58.875 to 40.808 ms between k=200 and 469; iterations fall from 9 to 6. Approximate ms/iteration: 6.54 to 6.80 (CPU: 17.36 to 79.51). Use this to distinguish solve cost from iteration cost.
+-->
+
+## 11.3 Numerical accuracy
+
+As in Section 10, accuracy is evaluated using the original float64 problem and native posterior probabilities without renormalization. Moment and normalization errors are the maxima over the timed repetitions. Posterior $\ell_1$ distances compare the final returned posterior with the CPU float64 solution at the same relaxed tolerance, or with the same-precision CPU solution. The CPU reference is numerical, not an exact solution.
+
+```{python}
+#| label: hardware-accuracy
+#| tbl-cap: "Calibration residuals and posterior agreement."
+accuracy_columns = ["k", "Precision", "Device", "Moment residual",
+                    "Normalization error", "L1 vs CPU float64",
+                    "L1 vs same-dtype CPU", "Valid"]
+accuracy_table = hardware_results[accuracy_columns].copy().reset_index(drop=True)
+for column in accuracy_columns[3:-1]:
+    accuracy_table[column] = accuracy_table[column].map(
+        lambda x: f"{x:.2e}" if pd.notna(x) else "—"
+    )
+display(accuracy_table)
+
+failed_hardware = hardware_results.loc[~hardware_results["Valid"],
+    ["k", "Precision", "Device", "Timed solves", "Error"]]
+if not failed_hardware.empty:
+    display(failed_hardware)
+```
+
+```{python}
+#| label: hardware-validation-summary
+#| echo: false
+valid_hardware = hardware_results.loc[hardware_results["Valid"]]
+print(f"Valid configurations: {len(valid_hardware)}/{len(hardware_results)}")
+print(f"Maximum moment residual (valid configurations): {valid_hardware['Moment residual'].max():.2e}")
+print(f"Maximum normalization error (valid configurations): {valid_hardware['Normalization error'].max():.2e}")
+```
+
+<!-- Evidence notes for your interpretation:
+- All 12 configurations valid; largest moment residual 3.74e-8, largest normalization error 2.04e-7.
+- Same-precision CPU/GPU posterior L1: FP32 2.74e-7, 7.68e-7, 2.14e-6; FP64 2.88e-16, 2.31e-15, 4.99e-15.
+- These are differences between numerical solutions, not errors relative to an exact solution. The 1e-6 tolerance applies to moment and normalization residuals, not posterior L1 distance. No downstream financial equivalence or strict-tolerance GPU performance established.
+-->
+
+## 11.4 Discussion
+
+*Discussion notes for revision before submission (SCF job 5273755):*
+
+- **Dimension:** Hardware speedup, defined above as CPU time divided by GPU time, increases from 0.19 to 4.28 for float32 and from 0.73 to 11.69 for float64. The CPU wins at $k=50$; both GPU precisions win at $k=469$. At $k=200$, the float32 median difference is small relative to the CPU IQR (32.07 ms).
+- **Iteration cost:** GPU float64 total time decreases from 58.88 to 40.81 ms between $k=200$ and $469$, alongside a reduction from nine to six iterations. Approximate time per iteration increases from 6.54 to 6.80 ms (CPU: 17.36 to 79.51 ms). Relate this to the $O(nk^2)$ Hessian evaluation, $O(k^3)$ Cholesky factorization and Python-controlled synchronization. Parallelism and overhead are plausible mechanisms, not measured causes.
+- **Precision:** CPU float32 speedups rise from 1.46 to 2.90, whereas GPU ratios at $k=200$ and $469$ are 0.98 and 1.06. At $k=469$, GPU times are 38.46 ms (float32) and 40.81 ms (float64); the difference is small relative to their IQRs. The larger float64 hardware speedup does not imply that float64 arithmetic is faster. Consider whether GPU float64 is the preferable large-problem configuration given its near-identical runtime and numerical agreement.
+- **Accuracy:** All 12 configurations pass at $10^{-6}$. Maximum moment and normalization residuals are $3.74\times10^{-8}$ and $2.04\times10^{-7}$, respectively. Same-precision CPU/GPU posterior $\ell_1$ distances range from $2.88\times10^{-16}$ to $4.99\times10^{-15}$ in float64, compared with $2.74\times10^{-7}$ to $2.14\times10^{-6}$ in float32. These comparisons do not establish exact optimality, downstream financial equivalence or GPU performance at the stricter tolerance.
+- **Limitations:** One CPU/GPU pair, four allocated CPU resources (not a verified JAX thread count), fixed $n$, three $k$ values, five repetitions and descriptive IQRs. The target adjustment and optimization difficulty vary with $k$. Warm solves exclude compilation and transfers; no kernel-level profiling or end-to-end latency assessment. The earlier local CPU timings are not a controlled comparison with SCF.
+
+

@@ -1,0 +1,1163 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.9">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>Entropy calibration: formulation and computation</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="https://cdn.jsdelivr.net/npm/jquery@3.5.1/dist/jquery.min.js" integrity="sha384-ZvpUoO/+PpLXR1lu4jmpXWu80pZlYUAfxl5NsBMWOEPSjUn/6Z/hRTt8+pR6L4N2" crossorigin="anonymous"></script><script src="hardware_files/libs/clipboard/clipboard.min.js"></script>
+<script src="hardware_files/libs/quarto-html/quarto.js" type="module"></script>
+<script src="hardware_files/libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="hardware_files/libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="hardware_files/libs/quarto-html/popper.min.js"></script>
+<script src="hardware_files/libs/quarto-html/tippy.umd.min.js"></script>
+<script src="hardware_files/libs/quarto-html/anchor.min.js"></script>
+<link href="hardware_files/libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="hardware_files/libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="hardware_files/libs/bootstrap/bootstrap.min.js"></script>
+<link href="hardware_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="hardware_files/libs/bootstrap/bootstrap-943e08653f4bd8ac7ab9292bfc489267.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script src="https://cdn.jsdelivr.net/npm/requirejs@2.3.6/require.min.js" integrity="sha384-c9c+LnTbwQ3aujuU7ULEPVvgLs+Fn6fJUvIGTsuu1ZcCf11fiEubah0ttpca4ntM sha384-6V1/AdqZRWk1KAlWbKBlGhN7VG4iE/yAZcO6NZPMF8od0vukrvr0tg4qY6NSrItx" crossorigin="anonymous"></script>
+
+<script type="application/javascript">define('jquery', [],function() {return window.jQuery;})</script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+</head>
+
+<body class="fullcontent quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
+
+<div id="quarto-content" class="page-columns page-rows-contents page-layout-article">
+
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title">Entropy calibration: formulation and computation</h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<section id="cpu-versus-gpu-performance" class="level1">
+<h1>11. CPU versus GPU performance</h1>
+<p>The previous experiments varied the problem dimensions and arithmetic precision on the CPU. This experiment compares the same compiled analytical Newton method on CPU and GPU, fixing <span class="math inline">\(n=2510\)</span> and varying <span class="math inline">\(k\in\{50,200,469\}\)</span>. Both precisions use a calibration tolerance of <span class="math inline">\(10^{-6}\)</span>, since both achieved calibration at this tolerance in Section 10.</p>
+<section id="experimental-setup" class="level2">
+<h2 class="anchored" data-anchor-id="experimental-setup">11.1 Experimental setup</h2>
+<p>The experiment is executed separately using <code>src/benchmark_cpu_gpu.py</code> on a single GPU-enabled SCF compute node. Inputs are prepared in float64 on the CPU before casting and transferring to the selected device. The reported timings are medians of five warm solves, synchronized before stopping the timer. Problem construction, input transfers, warm-up and posterior validation are excluded; synchronization within the solver is retained. Matrix multiplication precision is set to <code>highest</code> on both devices. The complete environment record is retained with the results. The CPU and GPU share the SCF software environment, which differs from the local environment in Sections 9–10.</p>
+<div id="cell-load-hardware-results" class="cell" data-execution_count="1">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> pandas <span class="im">as</span> pd</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> matplotlib.pyplot <span class="im">as</span> plt</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> IPython.display <span class="im">import</span> display</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Quarto document in notebooks/. Pin the completed SCF run.</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>hardware_run <span class="op">=</span> Path(<span class="st">"../data/cpu_gpu_5273755"</span>)</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>hardware_results <span class="op">=</span> pd.read_csv(hardware_run <span class="op">/</span> <span class="st">"cpu_gpu_results.csv"</span>)</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>hardware_environment <span class="op">=</span> (hardware_run <span class="op">/</span> <span class="st">"cpu_gpu_environment.txt"</span>).read_text()</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="co"># Confirm a complete, unique experimental grid; retain unsuccessful solves.</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>hardware_keys <span class="op">=</span> [<span class="st">"n"</span>, <span class="st">"k"</span>, <span class="st">"Precision"</span>, <span class="st">"Device"</span>]</span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>expected_grid <span class="op">=</span> pd.MultiIndex.from_product(</span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    [[<span class="dv">2510</span>], [<span class="dv">50</span>, <span class="dv">200</span>, <span class="dv">469</span>], [<span class="st">"float32"</span>, <span class="st">"float64"</span>], [<span class="st">"cpu"</span>, <span class="st">"gpu"</span>]],</span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>    names<span class="op">=</span>hardware_keys</span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>observed_grid <span class="op">=</span> pd.MultiIndex.from_frame(hardware_results[hardware_keys])</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (<span class="kw">not</span> observed_grid.is_unique <span class="kw">or</span> <span class="bu">len</span>(observed_grid) <span class="op">!=</span> <span class="bu">len</span>(expected_grid)</span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>        <span class="kw">or</span> <span class="bu">len</span>(expected_grid.difference(observed_grid))):</span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>    <span class="cf">raise</span> <span class="pp">ValueError</span>(<span class="st">"Incomplete or unexpected hardware experiment grid."</span>)</span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>hardware_tolerance <span class="op">=</span> <span class="fl">1e-6</span></span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>hardware_repetitions <span class="op">=</span> <span class="dv">5</span></span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a><span class="co"># Some diagnostic columns can be absent if every configuration failed.</span></span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> column <span class="kw">in</span> [<span class="st">"Runtime (ms)"</span>, <span class="st">"Runtime IQR (ms)"</span>, <span class="st">"Iterations"</span>,</span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a>               <span class="st">"Moment residual"</span>, <span class="st">"Normalization error"</span>, <span class="st">"KL expression"</span>,</span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a>               <span class="st">"L1 vs CPU float64"</span>, <span class="st">"L1 vs same-dtype CPU"</span>, <span class="st">"GPU speedup"</span>]:</span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> column <span class="kw">not</span> <span class="kw">in</span> hardware_results:</span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a>        hardware_results[column] <span class="op">=</span> np.nan</span>
+<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a>hardware_results[<span class="st">"Valid"</span>] <span class="op">=</span> (</span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a>    hardware_results[<span class="st">"Success"</span>].eq(<span class="va">True</span>)</span>
+<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span> hardware_results[<span class="st">"Calibration achieved"</span>].eq(<span class="va">True</span>)</span>
+<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span> hardware_results[<span class="st">"Timed solves"</span>].eq(hardware_repetitions)</span>
+<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span> hardware_results[<span class="st">"Moment residual"</span>].between(<span class="dv">0</span>, hardware_tolerance)</span>
+<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span> hardware_results[<span class="st">"Normalization error"</span>].between(<span class="dv">0</span>, hardware_tolerance)</span>
+<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span> np.isfinite(hardware_results[<span class="st">"Runtime (ms)"</span>])</span>
+<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span> hardware_results[<span class="st">"Runtime (ms)"</span>].gt(<span class="dv">0</span>)</span>
+<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a><span class="co"># Report actual environment, not the requested GPU model alone.</span></span>
+<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a>environment_keys <span class="op">=</span> [<span class="st">"Model name"</span>, <span class="st">"GPU"</span>, <span class="st">"Slurm CPUs per task"</span>,</span>
+<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a>                    <span class="st">"Python"</span>, <span class="st">"JAX"</span>, <span class="st">"jaxlib"</span>, <span class="st">"Matmul precision"</span>, <span class="st">"Slurm job"</span>]</span>
+<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a>environment_values <span class="op">=</span> {}</span>
+<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> line <span class="kw">in</span> hardware_environment.splitlines():</span>
+<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a>    key, sep, value <span class="op">=</span> line.partition(<span class="st">":"</span>)</span>
+<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> sep <span class="kw">and</span> key.strip() <span class="kw">in</span> environment_keys:</span>
+<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a>        environment_values.setdefault(key.strip(), value.strip())</span>
+<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a>display(pd.DataFrame({<span class="st">"Value"</span>: pd.Series(environment_values)}).reindex(environment_keys).dropna())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="load-hardware-results" class="cell-output cell-output-display">
+<div>
+
+
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Model name</th>
+<td>AMD EPYC 7643 48-Core Processor</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">GPU</th>
+<td>NVIDIA A100 80GB PCIe</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Slurm CPUs per task</th>
+<td>4</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Python</th>
+<td>3.13.2</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">JAX</th>
+<td>0.5.2</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">jaxlib</th>
+<td>0.5.1</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Matmul precision</th>
+<td>highest</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Slurm job</th>
+<td>5273755</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+</div>
+</div>
+</section>
+<section id="computational-performance" class="level2">
+<h2 class="anchored" data-anchor-id="computational-performance">11.2 Computational performance</h2>
+<p>Define the GPU speedup at a fixed precision as</p>
+<p><span class="math display">\[
+S(k)=\frac{T_{\mathrm{CPU}}(k)}{T_{\mathrm{GPU}}(k)},
+\]</span></p>
+<p>where <span class="math inline">\(T\)</span> is the median warm-solve runtime. Values greater than one indicate faster GPU execution. We compute speedups only when both configurations achieve the common calibration tolerance. For the effect of precision on each device, we use <span class="math inline">\(T_{\mathrm{float64}}/T_{\mathrm{float32}}\)</span>. The runtime divided by the median reported iteration count is a descriptive approximation, not a separately timed iteration cost: backtracking and the final convergence evaluation also contribute to runtime.</p>
+<div class="cell" data-tbl-cap="Warm-solve runtime, iteration counts and approximate runtime per iteration." data-execution_count="2">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>hardware_results <span class="op">=</span> hardware_results.sort_values([<span class="st">"k"</span>, <span class="st">"Precision"</span>, <span class="st">"Device"</span>])</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>hardware_results[<span class="st">"Runtime / iteration (ms)"</span>] <span class="op">=</span> (</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    hardware_results[<span class="st">"Runtime (ms)"</span>]</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">/</span> hardware_results[<span class="st">"Iterations"</span>].where(hardware_results[<span class="st">"Iterations"</span>] <span class="op">&gt;</span> <span class="dv">0</span>)</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>).where(hardware_results[<span class="st">"Valid"</span>])</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>performance_columns <span class="op">=</span> [<span class="st">"k"</span>, <span class="st">"Precision"</span>, <span class="st">"Device"</span>, <span class="st">"Runtime (ms)"</span>,</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>                       <span class="st">"Runtime IQR (ms)"</span>, <span class="st">"Iterations"</span>,</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>                       <span class="st">"Runtime / iteration (ms)"</span>, <span class="st">"Valid"</span>]</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>display(hardware_results[performance_columns].reset_index(drop<span class="op">=</span><span class="va">True</span>).<span class="bu">round</span>(<span class="dv">3</span>))</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="co"># Mask invalid results before computing paired ratios.</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>hardware_times <span class="op">=</span> hardware_results.assign(</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    valid_time<span class="op">=</span>hardware_results[<span class="st">"Runtime (ms)"</span>].where(hardware_results[<span class="st">"Valid"</span>])</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>device_times <span class="op">=</span> hardware_times.pivot(index<span class="op">=</span>[<span class="st">"k"</span>, <span class="st">"Precision"</span>],</span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>                                    columns<span class="op">=</span><span class="st">"Device"</span>, values<span class="op">=</span><span class="st">"valid_time"</span>)</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>gpu_speedup <span class="op">=</span> (device_times[<span class="st">"cpu"</span>] <span class="op">/</span> device_times[<span class="st">"gpu"</span>]).rename(<span class="st">"GPU speedup"</span>)</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>precision_times <span class="op">=</span> hardware_times.pivot(index<span class="op">=</span>[<span class="st">"k"</span>, <span class="st">"Device"</span>],</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>                                       columns<span class="op">=</span><span class="st">"Precision"</span>, values<span class="op">=</span><span class="st">"valid_time"</span>)</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>precision_speedup <span class="op">=</span> (precision_times[<span class="st">"float64"</span>] <span class="op">/</span> precision_times[<span class="st">"float32"</span>]).rename(<span class="st">"FP32 speedup"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="hardware-performance" class="cell-output cell-output-display">
+<div>
+
+
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<caption>Warm-solve runtime, iteration counts and approximate runtime per iteration.</caption>
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th">k</th>
+<th data-quarto-table-cell-role="th">Precision</th>
+<th data-quarto-table-cell-role="th">Device</th>
+<th data-quarto-table-cell-role="th">Runtime (ms)</th>
+<th data-quarto-table-cell-role="th">Runtime IQR (ms)</th>
+<th data-quarto-table-cell-role="th">Iterations</th>
+<th data-quarto-table-cell-role="th">Runtime / iteration (ms)</th>
+<th data-quarto-table-cell-role="th">Valid</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">0</th>
+<td>50</td>
+<td>float32</td>
+<td>cpu</td>
+<td>8.393</td>
+<td>1.821</td>
+<td>5.0</td>
+<td>1.679</td>
+<td>True</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">1</th>
+<td>50</td>
+<td>float32</td>
+<td>gpu</td>
+<td>44.562</td>
+<td>3.572</td>
+<td>6.0</td>
+<td>7.427</td>
+<td>True</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">2</th>
+<td>50</td>
+<td>float64</td>
+<td>cpu</td>
+<td>12.262</td>
+<td>1.325</td>
+<td>4.0</td>
+<td>3.066</td>
+<td>True</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">3</th>
+<td>50</td>
+<td>float64</td>
+<td>gpu</td>
+<td>16.818</td>
+<td>0.831</td>
+<td>4.0</td>
+<td>4.205</td>
+<td>True</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">4</th>
+<td>200</td>
+<td>float32</td>
+<td>cpu</td>
+<td>62.750</td>
+<td>32.071</td>
+<td>9.0</td>
+<td>6.972</td>
+<td>True</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">5</th>
+<td>200</td>
+<td>float32</td>
+<td>gpu</td>
+<td>59.844</td>
+<td>5.034</td>
+<td>9.0</td>
+<td>6.649</td>
+<td>True</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">6</th>
+<td>200</td>
+<td>float64</td>
+<td>cpu</td>
+<td>156.284</td>
+<td>20.459</td>
+<td>9.0</td>
+<td>17.365</td>
+<td>True</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">7</th>
+<td>200</td>
+<td>float64</td>
+<td>gpu</td>
+<td>58.875</td>
+<td>2.875</td>
+<td>9.0</td>
+<td>6.542</td>
+<td>True</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">8</th>
+<td>469</td>
+<td>float32</td>
+<td>cpu</td>
+<td>164.795</td>
+<td>10.539</td>
+<td>6.0</td>
+<td>27.466</td>
+<td>True</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">9</th>
+<td>469</td>
+<td>float32</td>
+<td>gpu</td>
+<td>38.464</td>
+<td>2.763</td>
+<td>6.0</td>
+<td>6.411</td>
+<td>True</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">10</th>
+<td>469</td>
+<td>float64</td>
+<td>cpu</td>
+<td>477.083</td>
+<td>28.525</td>
+<td>6.0</td>
+<td>79.514</td>
+<td>True</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">11</th>
+<td>469</td>
+<td>float64</td>
+<td>gpu</td>
+<td>40.808</td>
+<td>5.118</td>
+<td>6.0</td>
+<td>6.801</td>
+<td>True</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+</div>
+</div>
+<div id="cell-fig-hardware-speedup" class="cell" data-execution_count="3">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="dv">2</span>, figsize<span class="op">=</span>(<span class="dv">10</span>, <span class="fl">3.6</span>), constrained_layout<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> precision, values <span class="kw">in</span> gpu_speedup.groupby(level<span class="op">=</span><span class="st">"Precision"</span>):</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    values <span class="op">=</span> values.droplevel(<span class="st">"Precision"</span>).sort_index()</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">0</span>].plot(values.index, values, marker<span class="op">=</span><span class="st">"o"</span>, label<span class="op">=</span>precision)</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> device, values <span class="kw">in</span> precision_speedup.groupby(level<span class="op">=</span><span class="st">"Device"</span>):</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    values <span class="op">=</span> values.droplevel(<span class="st">"Device"</span>).sort_index()</span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    axes[<span class="dv">1</span>].plot(values.index, values, marker<span class="op">=</span><span class="st">"o"</span>, label<span class="op">=</span>device.upper())</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax, title, ylabel <span class="kw">in</span> <span class="bu">zip</span>(</span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    axes, [<span class="st">"Hardware speedup"</span>, <span class="st">"Precision speedup"</span>],</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>    [<span class="st">"CPU / GPU runtime"</span>, <span class="st">"Float64 / float32 runtime"</span>]</span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>):</span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>    ax.axhline(<span class="dv">1</span>, linestyle<span class="op">=</span><span class="st">"--"</span>, linewidth<span class="op">=</span><span class="dv">1</span>, color<span class="op">=</span><span class="st">"gray"</span>)</span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>    ax.<span class="bu">set</span>(xlabel<span class="op">=</span><span class="st">"Number of constraints ($k$)"</span>, ylabel<span class="op">=</span>ylabel, title<span class="op">=</span>title,</span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>           xticks<span class="op">=</span>[<span class="dv">50</span>, <span class="dv">200</span>, <span class="dv">469</span>])</span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>    ax.legend(frameon<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>    ax.grid(alpha<span class="op">=</span><span class="fl">0.2</span>)</span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div id="fig-hardware-speedup" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-hardware-speedup-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="hardware_files/figure-html/fig-hardware-speedup-output-1.png" width="971" height="357" class="figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-hardware-speedup-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: GPU acceleration at fixed precision (left) and float32 acceleration at fixed device (right). Ratios above one favor the GPU or float32, respectively. Missing points indicate incomparable configurations.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<!-- Evidence notes for your interpretation (SCF job 5273755, rounded):
+- GPU speedup (FP32, FP64): k=50 (0.19, 0.73); k=200 (1.05, 2.65); k=469 (4.28, 11.69).
+- k=200 FP32: medians 62.750 vs 59.844 ms; CPU IQR 32.071 ms. Do not claim a reliable speed advantage from this small median difference.
+- CPU float32 speedup: 1.46, 2.49, 2.90. GPU float32 speedup: 0.38, 0.98, 1.06. The k=50 GPU FP32 solve uses six iterations vs four for FP64; iteration count alone does not explain all the difference.
+- k=469 GPU FP32/FP64: 38.464/40.808 ms; difference small relative to IQRs (2.763/5.118 ms). A larger FP64 hardware speedup does not imply faster FP64 arithmetic on GPU.
+- GPU FP64 total runtime falls from 58.875 to 40.808 ms between k=200 and 469; iterations fall from 9 to 6. Approximate ms/iteration: 6.54 to 6.80 (CPU: 17.36 to 79.51). Use this to distinguish solve cost from iteration cost.
+-->
+</section>
+<section id="numerical-accuracy" class="level2">
+<h2 class="anchored" data-anchor-id="numerical-accuracy">11.3 Numerical accuracy</h2>
+<p>As in Section 10, accuracy is evaluated using the original float64 problem and native posterior probabilities without renormalization. Moment and normalization errors are the maxima over the timed repetitions. Posterior <span class="math inline">\(\ell_1\)</span> distances compare the final returned posterior with the CPU float64 solution at the same relaxed tolerance, or with the same-precision CPU solution. The CPU reference is numerical, not an exact solution.</p>
+<div class="cell" data-tbl-cap="Calibration residuals and posterior agreement." data-execution_count="4">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>accuracy_columns <span class="op">=</span> [<span class="st">"k"</span>, <span class="st">"Precision"</span>, <span class="st">"Device"</span>, <span class="st">"Moment residual"</span>,</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>                    <span class="st">"Normalization error"</span>, <span class="st">"L1 vs CPU float64"</span>,</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>                    <span class="st">"L1 vs same-dtype CPU"</span>, <span class="st">"Valid"</span>]</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>accuracy_table <span class="op">=</span> hardware_results[accuracy_columns].copy().reset_index(drop<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> column <span class="kw">in</span> accuracy_columns[<span class="dv">3</span>:<span class="op">-</span><span class="dv">1</span>]:</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    accuracy_table[column] <span class="op">=</span> accuracy_table[column].<span class="bu">map</span>(</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>        <span class="kw">lambda</span> x: <span class="ss">f"</span><span class="sc">{</span>x<span class="sc">:.2e}</span><span class="ss">"</span> <span class="cf">if</span> pd.notna(x) <span class="cf">else</span> <span class="st">"—"</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>display(accuracy_table)</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>failed_hardware <span class="op">=</span> hardware_results.loc[<span class="op">~</span>hardware_results[<span class="st">"Valid"</span>],</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    [<span class="st">"k"</span>, <span class="st">"Precision"</span>, <span class="st">"Device"</span>, <span class="st">"Timed solves"</span>, <span class="st">"Error"</span>]]</span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="kw">not</span> failed_hardware.empty:</span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>    display(failed_hardware)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="hardware-accuracy" class="cell-output cell-output-display">
+<div>
+
+
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<caption>Calibration residuals and posterior agreement.</caption>
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th">k</th>
+<th data-quarto-table-cell-role="th">Precision</th>
+<th data-quarto-table-cell-role="th">Device</th>
+<th data-quarto-table-cell-role="th">Moment residual</th>
+<th data-quarto-table-cell-role="th">Normalization error</th>
+<th data-quarto-table-cell-role="th">L1 vs CPU float64</th>
+<th data-quarto-table-cell-role="th">L1 vs same-dtype CPU</th>
+<th data-quarto-table-cell-role="th">Valid</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">0</th>
+<td>50</td>
+<td>float32</td>
+<td>cpu</td>
+<td>4.94e-09</td>
+<td>2.04e-07</td>
+<td>3.17e-07</td>
+<td>—</td>
+<td>True</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">1</th>
+<td>50</td>
+<td>float32</td>
+<td>gpu</td>
+<td>1.11e-08</td>
+<td>1.01e-07</td>
+<td>2.19e-07</td>
+<td>2.74e-07</td>
+<td>True</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">2</th>
+<td>50</td>
+<td>float64</td>
+<td>cpu</td>
+<td>1.09e-08</td>
+<td>0.00e+00</td>
+<td>0.00e+00</td>
+<td>—</td>
+<td>True</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">3</th>
+<td>50</td>
+<td>float64</td>
+<td>gpu</td>
+<td>1.09e-08</td>
+<td>0.00e+00</td>
+<td>2.88e-16</td>
+<td>2.88e-16</td>
+<td>True</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">4</th>
+<td>200</td>
+<td>float32</td>
+<td>cpu</td>
+<td>3.12e-08</td>
+<td>1.46e-08</td>
+<td>6.97e-07</td>
+<td>—</td>
+<td>True</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">5</th>
+<td>200</td>
+<td>float32</td>
+<td>gpu</td>
+<td>3.74e-08</td>
+<td>1.06e-07</td>
+<td>7.05e-07</td>
+<td>7.68e-07</td>
+<td>True</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">6</th>
+<td>200</td>
+<td>float64</td>
+<td>cpu</td>
+<td>3.71e-08</td>
+<td>0.00e+00</td>
+<td>0.00e+00</td>
+<td>—</td>
+<td>True</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">7</th>
+<td>200</td>
+<td>float64</td>
+<td>gpu</td>
+<td>3.71e-08</td>
+<td>2.22e-16</td>
+<td>2.31e-15</td>
+<td>2.31e-15</td>
+<td>True</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">8</th>
+<td>469</td>
+<td>float32</td>
+<td>cpu</td>
+<td>2.29e-08</td>
+<td>1.55e-07</td>
+<td>1.82e-06</td>
+<td>—</td>
+<td>True</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">9</th>
+<td>469</td>
+<td>float32</td>
+<td>gpu</td>
+<td>2.14e-08</td>
+<td>1.39e-08</td>
+<td>1.22e-06</td>
+<td>2.14e-06</td>
+<td>True</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">10</th>
+<td>469</td>
+<td>float64</td>
+<td>cpu</td>
+<td>2.03e-08</td>
+<td>0.00e+00</td>
+<td>0.00e+00</td>
+<td>—</td>
+<td>True</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">11</th>
+<td>469</td>
+<td>float64</td>
+<td>gpu</td>
+<td>2.03e-08</td>
+<td>0.00e+00</td>
+<td>4.99e-15</td>
+<td>4.99e-15</td>
+<td>True</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+</div>
+</div>
+<div id="hardware-validation-summary" class="cell" data-execution_count="5">
+<div class="cell-output cell-output-stdout">
+<pre><code>Valid configurations: 12/12
+Maximum moment residual (valid configurations): 3.74e-08
+Maximum normalization error (valid configurations): 2.04e-07</code></pre>
+</div>
+</div>
+<!-- Evidence notes for your interpretation:
+- All 12 configurations valid; largest moment residual 3.74e-8, largest normalization error 2.04e-7.
+- Same-precision CPU/GPU posterior L1: FP32 2.74e-7, 7.68e-7, 2.14e-6; FP64 2.88e-16, 2.31e-15, 4.99e-15.
+- These are differences between numerical solutions, not errors relative to an exact solution. The 1e-6 tolerance applies to moment and normalization residuals, not posterior L1 distance. No downstream financial equivalence or strict-tolerance GPU performance established.
+-->
+</section>
+<section id="discussion" class="level2">
+<h2 class="anchored" data-anchor-id="discussion">11.4 Discussion</h2>
+<p><em>Discussion notes for revision before submission (SCF job 5273755):</em></p>
+<ul>
+<li><strong>Dimension:</strong> Hardware speedup, defined above as CPU time divided by GPU time, increases from 0.19 to 4.28 for float32 and from 0.73 to 11.69 for float64. The CPU wins at <span class="math inline">\(k=50\)</span>; both GPU precisions win at <span class="math inline">\(k=469\)</span>. At <span class="math inline">\(k=200\)</span>, the float32 median difference is small relative to the CPU IQR (32.07 ms).</li>
+<li><strong>Iteration cost:</strong> GPU float64 total time decreases from 58.88 to 40.81 ms between <span class="math inline">\(k=200\)</span> and <span class="math inline">\(469\)</span>, alongside a reduction from nine to six iterations. Approximate time per iteration increases from 6.54 to 6.80 ms (CPU: 17.36 to 79.51 ms). Relate this to the <span class="math inline">\(O(nk^2)\)</span> Hessian evaluation, <span class="math inline">\(O(k^3)\)</span> Cholesky factorization and Python-controlled synchronization. Parallelism and overhead are plausible mechanisms, not measured causes.</li>
+<li><strong>Precision:</strong> CPU float32 speedups rise from 1.46 to 2.90, whereas GPU ratios at <span class="math inline">\(k=200\)</span> and <span class="math inline">\(469\)</span> are 0.98 and 1.06. At <span class="math inline">\(k=469\)</span>, GPU times are 38.46 ms (float32) and 40.81 ms (float64); the difference is small relative to their IQRs. The larger float64 hardware speedup does not imply that float64 arithmetic is faster. Consider whether GPU float64 is the preferable large-problem configuration given its near-identical runtime and numerical agreement.</li>
+<li><strong>Accuracy:</strong> All 12 configurations pass at <span class="math inline">\(10^{-6}\)</span>. Maximum moment and normalization residuals are <span class="math inline">\(3.74\times10^{-8}\)</span> and <span class="math inline">\(2.04\times10^{-7}\)</span>, respectively. Same-precision CPU/GPU posterior <span class="math inline">\(\ell_1\)</span> distances range from <span class="math inline">\(2.88\times10^{-16}\)</span> to <span class="math inline">\(4.99\times10^{-15}\)</span> in float64, compared with <span class="math inline">\(2.74\times10^{-7}\)</span> to <span class="math inline">\(2.14\times10^{-6}\)</span> in float32. These comparisons do not establish exact optimality, downstream financial equivalence or GPU performance at the stricter tolerance.</li>
+<li><strong>Limitations:</strong> One CPU/GPU pair, four allocated CPU resources (not a verified JAX thread count), fixed <span class="math inline">\(n\)</span>, three <span class="math inline">\(k\)</span> values, five repetitions and descriptive IQRs. The target adjustment and optimization difficulty vary with <span class="math inline">\(k\)</span>. Warm solves exclude compilation and transfers; no kernel-level profiling or end-to-end latency assessment. The earlier local CPU timings are not a controlled comparison with SCF.</li>
+</ul>
+</section>
+</section>
+
+</main>
+<!-- /main column -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+</div> <!-- /content -->
+
+
+
+
+</body></html>
