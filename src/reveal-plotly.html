@@ -1,0 +1,40 @@
+<script>
+(function () {
+  "use strict";
+
+  function resizePlotly() {
+    if (!window.Plotly) return;
+    document.querySelectorAll(".plotly-graph-div").forEach(function (plot) {
+      if (plot.data && plot.layout) {
+        window.Plotly.Plots.resize(plot);
+      }
+    });
+  }
+
+  function resizeSoon() {
+    requestAnimationFrame(function () {
+      resizePlotly();
+      setTimeout(resizePlotly, 100);
+      setTimeout(resizePlotly, 400);
+    });
+  }
+
+  function connectReveal() {
+    if (window.Reveal && typeof window.Reveal.on === "function") {
+      window.Reveal.on("ready", resizeSoon);
+      window.Reveal.on("slidechanged", resizeSoon);
+      window.Reveal.on("resize", resizeSoon);
+      resizeSoon();
+    } else {
+      setTimeout(connectReveal, 50);
+    }
+  }
+
+  window.addEventListener("resize", resizeSoon, { passive: true });
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", connectReveal, { once: true });
+  } else {
+    connectReveal();
+  }
+})();
+</script>

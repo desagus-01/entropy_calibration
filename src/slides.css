@@ -28,8 +28,9 @@
 
 /* Plotly emits a fixed-width wrapper by default. Keep it inside the slide and
    let Plotly's responsive mode resize the graph when the viewport changes. */
-.reveal .cell-output-display > div[style*="width"] { width: min(100%, 1100px) !important; }
-.reveal .cell-output-display .plotly-graph-div { width: 100% !important; }
+.reveal .cell-output-display > div[style*="width"] { width: 100% !important; max-width: 100% !important; }
+.reveal .cell-output-display .plotly-graph-div { width: 100% !important; max-width: 100% !important; }
+.reveal .cell-output-display .plotly-graph-div > div { width: 100% !important; }
 .reveal .slides section { overflow-x: hidden; }
 /* Give the structure/evaluation example breathing room for projection. */
 .reveal .code-slide pre { font-size: .64em; margin: .25em 0; }

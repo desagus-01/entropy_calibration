@@ -256,16 +256,206 @@ def plot_validation():
 
 
 def stable_demo():
-    """Use actual posterior_probabilities, with log prior zero up to a common factor."""
-    # Uniform prior and λ=1 produce z differing from [1000,1001,1002] only by log(3).
-    z = jnp.array([1000.,1001.,1002.],dtype=jnp.float64)
-    B = -z[:,None]
-    q = jnp.full(3,1/3,dtype=jnp.float64)
-    lq = jnp.log(q)
-    lam = jnp.array([1.],dtype=jnp.float64)
-    raw, _ = log_normalizer(lam,B,lq)
-    direct = jnp.exp(raw)/jnp.exp(raw).sum()
-    stable = posterior_probabilities(lam,B,lq)
-    assert np.allclose(np.asarray(stable),[.09003057,.24472847,.66524096])
-    display(HTML('<div class="demo-row"><span>Direct exp / sum: <b>'+str(np.asarray(direct))+'</b></span><span>Log-sum-exp: <b>'+str(np.round(np.asarray(stable),5))+'</b></span></div>'))
-    return np.asarray(stable)
+    """Client-side slider: raw exponentials fail while stable probabilities do not."""
+    base = np.array([0.0, 1.0, 2.0])
+    shifts = np.linspace(0.0, 1000.0, 101)
+    raw_weights, raw_probabilities, stable_probabilities = [], [], []
+    for shift in shifts:
+        z = base + shift
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            e = np.exp(z)
+            raw = e / e.sum()
+        stable = np.exp(z - np.logaddexp.reduce(z))
+        raw_weights.append(z)
+        raw_probabilities.append(raw)
+        stable_probabilities.append(stable)
+
+    fig = make_subplots(rows=1, cols=2, subplot_titles=("Direct computation", "Stable log-sum-exp"),
+                        horizontal_spacing=.14)
+    colors = [C['blue'], C['teal'], C['amber']]
+    for i, label in enumerate(["p₁", "p₂", "p₃"]):
+        fig.add_trace(go.Bar(x=[label], y=[raw_probabilities[0][i]], name=label,
+                             marker_color=colors[i], showlegend=True), 1, 1)
+        fig.add_trace(go.Bar(x=[label], y=[stable_probabilities[0][i]], name=label,
+                             marker_color=colors[i], showlegend=False), 1, 2)
+    steps = []
+    for idx, shift in enumerate(shifts):
+        z = raw_weights[idx]
+        e = np.exp(z)
+        raw = raw_probabilities[idx]
+        stable = stable_probabilities[idx]
+        e_text = ["overflow" if not np.isfinite(v) else f"{v:.3g}" for v in e]
+        p_text = ["NaN" if not np.isfinite(v) else f"{v:.3g}" for v in raw]
+        steps.append(dict(method="update", label=f"{shift:g}",
+            args=[{"y": [[raw[0]], [raw[1]], [raw[2]], [stable[0]], [stable[1]], [stable[2]]],
+                   "text": [[e_text[0]], [e_text[1]], [e_text[2]],
+                            [f"{stable[0]:.3f}"], [f"{stable[1]:.3f}"], [f"{stable[2]:.3f}"]]},
+                  {"title.text": f"Common shift c = {shift:g}  |  exp(z): {e_text}  |  direct p: {p_text}"}]))
+    fig.update_layout(barmode="group", title="Common shifts preserve probabilities—but not floating-point intermediates",
+        sliders=[dict(active=0, currentvalue=dict(prefix="Shift added to all zᵢ: "), steps=steps,
+                       x=.05, len=.90, y=-.28, pad=dict(t=8))])
+    fig.update_yaxes(title_text="Probability", range=[0, 1.05], row=1, col=1)
+    fig.update_yaxes(title_text="Probability", range=[0, 1.05], row=1, col=2)
+    fig.update_xaxes(title_text="Direct exp / sum", row=1, col=1)
+    fig.update_xaxes(title_text="Stable posterior", row=1, col=2)
+    return present(fig, height=430, bottom=132, top=82, legend_y=-.38)
+
+
+def hessian_memory_demo():
+    """Client-side memory comparison for diag(p) versus p alone."""
+    ns = np.unique(np.r_[np.arange(100, 3100, 300), [2510], [10000, 50000]])
+    dense = ns.astype(float) ** 2 * 8 / 1024**2
+    vector = ns.astype(float) * 8 / 1024**2
+    fig = go.Figure()
+    fig.add_trace(go.Bar(x=["dense diag(p)"], y=[dense[ns.tolist().index(2510)]],
+                         name="n × n float64", marker_color=C['red'],
+                         text=[f"{dense[ns.tolist().index(2510)]:,.1f} MB"], textposition="outside"))
+    fig.add_trace(go.Bar(x=["posterior p"], y=[vector[ns.tolist().index(2510)]],
+                         name="n float64", marker_color=C['teal'],
+                         text=[f"{vector[ns.tolist().index(2510)]:,.3f} MB"], textposition="outside"))
+    steps = []
+    for n, d, v in zip(ns, dense, vector):
+        steps.append(dict(method="update", label=str(int(n)),
+            args=[{"y": [[d], [v]], "text": [[f"{d:,.1f} MB"], [f"{v:,.3f} MB"]]},
+                  {"title.text": f"Diagonal representation only · n = {int(n):,} · dense/vector ratio = {d/v:,.0f}×"}]))
+    fig.update_layout(title="Memory for the diagonal representation alone (float64)", barmode="group",
+        yaxis_title="Memory (MB, log scale)", yaxis_type="log",
+        sliders=[dict(active=int(np.where(ns == 2510)[0][0]), currentvalue=dict(prefix="Scenarios n: "),
+                      steps=steps, x=.05, len=.90, y=-.25, pad=dict(t=8))])
+    return present(fig, height=390, bottom=116, top=72, legend_y=-.32)
+
+
+def hessian_matrix_demo():
+    """Show diag(p)B and p[:, None] * B as matching row-scaled matrices."""
+    features = np.arange(1, 16, dtype=float).reshape(5, 3)
+    posterior = np.array([.10, .15, .20, .25, .30])
+    weighted = posterior[:, None] * features
+    colors = ["#3567AD", "#00897B", "#C48218", "#7965A8", "#B84040"]
+
+    def matrix_html(matrix, row_colors, title):
+        rows = "".join(
+            "<tr style='background:{}'>{}</tr>".format(
+                color, "".join(
+                    f"<td style='padding:8px 13px;border:1px solid white'>{value:.2f}</td>"
+                    for value in row
+                )
+            ) for row, color in zip(matrix, row_colors)
+        )
+        return (
+            f"<div style='text-align:center'><b>{title}</b>"
+            "<table style='margin:8px auto;border-collapse:collapse'>"
+            f"{rows}</table></div>"
+        )
+
+    diagonal = np.diag(posterior)
+    diagonal_colors = [colors[i] if posterior[i] else "#f2f4f6" for i in range(5)]
+    left = (
+        "<div style='display:flex;align-items:center;justify-content:center;gap:12px'>"
+        + matrix_html(diagonal, diagonal_colors, "diag(p), 5 × 5")
+        + "<span>×</span>"
+        + matrix_html(features, colors, "B, 5 × 3")
+        + "<span>=</span>"
+        + matrix_html(weighted, colors, "diag(p)B")
+        + "</div>"
+    )
+    right = (
+        "<div style='display:flex;align-items:center;justify-content:center;gap:12px'>"
+        + matrix_html(posterior[:, None], colors, "p, 5 × 1")
+        + "<span>⊙ rows of</span>"
+        + matrix_html(features, colors, "B, 5 × 3")
+        + "<span>=</span>"
+        + matrix_html(weighted, colors, "p[:, None] ⊙ B")
+        + "</div>"
+    )
+    display(HTML(
+        "<div style='display:grid;grid-template-columns:1fr 1fr;gap:20px;"
+        "font-size:15px'>" + left + right + "</div>"
+    ))
+    assert np.array_equal(diagonal @ features, weighted)
+    return weighted
+
+
+def empirical_takeaways(section="all"):
+    """Render headline comparisons from the saved benchmark tables."""
+    def opt(method, deriv, scaling_name, jit):
+        row = optim[
+            (optim.Method == method) & (optim.Differentiation == deriv)
+            & (optim.Scaling == scaling_name) & (optim.JIT == jit)
+        ].iloc[0]
+        return row
+
+    ad0 = opt("trust-exact", "AD", "Raw", False)["Runtime (ms)"]
+    an0 = opt("trust-exact", "Analytical", "Raw", False)["Runtime (ms)"]
+    ad1 = opt("trust-exact", "AD", "Raw", True)["Runtime (ms)"]
+    an1 = opt("trust-exact", "Analytical", "Raw", True)["Runtime (ms)"]
+    bfgs_ad = opt("BFGS", "AD", "Raw", True)["Runtime (ms)"]
+    bfgs_an = opt("BFGS", "Analytical", "Raw", True)["Runtime (ms)"]
+    raw_bfgs = opt("BFGS", "AD", "Raw", True)
+    std_bfgs = opt("BFGS", "AD", "Standardized", True)
+    kmax = scaling[scaling.n == scaling.n.max()]["k"].max()
+    largest = scaling[(scaling.n == 2510) & (scaling.k == kmax)]
+    newton = largest[(largest.Method == "Custom Newton") & ok(largest)].iloc[0]
+    trust = largest[(largest.Method == "trust-exact")
+                    & (largest.Differentiation == "Analytical") & ok(largest)].iloc[0]
+    gpu64 = hardware[(hardware.k == 469) & (hardware.Precision == "float64")]
+    gpu_speed = (
+        gpu64[gpu64.Device == "cpu"]["Runtime (ms)"].iloc[0]
+        / gpu64[gpu64.Device == "gpu"]["Runtime (ms)"].iloc[0]
+    )
+    strict = precision[np.isclose(precision.Tolerance, 1e-8)]
+    relaxed = precision[np.isclose(precision.Tolerance, 1e-6)]
+    assert all(
+        bool(strict[(strict.k == k) & (strict.Precision == "float64")]["Calibration achieved"].iloc[0])
+        for k in (50, 200, 469)
+    )
+    assert all(
+        not bool(strict[(strict.k == k) & (strict.Precision == "float32")]["Calibration achieved"].iloc[0])
+        for k in (50, 200)
+    )
+    assert strict[(strict.k == 469) & (strict.Precision == "float32")]["Error"].iloc[0] == "Maximum iterations reached"
+    assert relaxed["Calibration achieved"].all()
+    messages = {
+        "derivatives": (
+            f"Analytical trust-exact is {ad0/an0:.2f}× faster without JIT "
+            f"({ad0:.2f} vs {an0:.2f} ms), and {ad1/an1:.2f}× with JIT "
+            f"({ad1:.2f} vs {an1:.2f} ms). Compiled raw BFGS slightly favors "
+            f"AD: {bfgs_ad:.2f} vs {bfgs_an:.2f} ms."
+        ),
+        "standardization": (
+            f"Compiled BFGS: {int(raw_bfgs.Iterations)}→{int(std_bfgs.Iterations)} "
+            f"iterations; runtime reduction "
+            f"{raw_bfgs['Runtime (ms)']/std_bfgs['Runtime (ms)']:.1f}×."
+        ),
+        "scaling": (
+            f"At largest tested k={int(kmax)}, custom Newton "
+            f"{newton['Runtime (ms)']:.2f} ms vs trust-exact analytical "
+            f"{trust['Runtime (ms)']:.2f} ms: "
+            f"{trust['Runtime (ms)']/newton['Runtime (ms)']:.2f}×."
+        ),
+        "hardware": f"At k=469, float64 GPU speedup = {gpu_speed:.2f}×.",
+        "validation": "Precision status table verified against results/precision.csv.",
+    }
+    text = messages[section] if section in messages else " ".join(messages.values())
+    display(HTML(f"<div class='takeaway'><b>Recorded result:</b> {text}</div>"))
+
+
+def dependency_diagram():
+    """Small dependency graph rendered as a standalone Plotly figure."""
+    labels = ["Inputs B, q, λ, m", "z = log(q) − Bλ", "ℓ = logsumexp(z)",
+              "p = exp(z − ℓ)", "μ = Bᵀp", "ρ = ℓ + λᵀm",
+              "g = m − μ", "H = Bᵀdiag(p)B − μμᵀ"]
+    x = [-.2, .7, 1.6, 1.6, 2.5, 3.5, 3.5, 3.5]
+    y = [0, 0, 1, -1, 0, 1, 0, -1]
+    edges = [(0,1),(0,4),(0,5),(0,7),(1,2),(1,3),(2,3),(3,4),
+             (2,5),(4,6),(3,7),(4,7)]
+    fig = go.Figure()
+    for a,b in edges:
+        fig.add_trace(go.Scatter(x=[x[a],x[b]], y=[y[a],y[b]], mode="lines",
+            line=dict(color=C['muted'], width=2), showlegend=False, hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=x, y=y, mode="markers+text", text=labels, textposition="middle center",
+        marker=dict(size=[60,56,56,56,56,56,56,56],
+                    color=[C['gray'],C['blue'],C['blue'],C['teal'],C['teal'],C['amber'],C['amber'],C['amber']],
+                    line=dict(color="white", width=2)), textfont=dict(size=14, color="white"),
+        hoverinfo="text", showlegend=False))
+    fig.update_xaxes(visible=False, range=[-.8,4]); fig.update_yaxes(visible=False, range=[-1.6,1.6])
+    return present(fig, height=330, bottom=20, top=20, legend_y=-.1)

@@ -1,6 +1,6 @@
 ---
-title: "Efficient entropy calibration"
-subtitle: "Exploiting mathematical structure in QRAFT · STAT 243"
+title: "Entropy Calibration in QRAFT"
+subtitle: "From mathematical reformulation to structure-aware computation · STAT 243"
 format:
   revealjs:
     theme: simple
@@ -15,6 +15,8 @@ format:
     progress: true
     navigation-mode: linear
     embed-resources: true
+    include-after-body: ../src/reveal-plotly.html
+    html-math-method: mathml
 execute:
   echo: false
   warning: false
@@ -29,454 +31,537 @@ jupyter: python3
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path("..", "src").resolve()))
-from slide_support import (
-    plot_normalization, stable_demo, plot_validation,
-    plot_derivatives_jit, plot_standardization, plot_scaling,
-    plot_precision, plot_hardware,
-)
+from slide_support import (plot_normalization, stable_demo, hessian_memory_demo,
+    hessian_matrix_demo, dependency_diagram, empirical_takeaways, plot_validation,
+    plot_derivatives_jit, plot_standardization, plot_scaling, plot_precision, plot_hardware)
 ```
 
-## Reweight scenarios, not returns
+## Part I — Mathematical Reformulation
 
 ::: {.lead}
-How can we incorporate return expectations into a scenario distribution efficiently?
+**Can we formulate a better optimization problem?**
 :::
 
-$$
-\underbrace{(B,q)}_{\text{historical scenarios + prior}}
-\quad\xrightarrow{\text{calibrate to }m}\quad
-\underbrace{(B,p^*)}_{\text{same scenarios, new probabilities}}
-\quad\longrightarrow\quad\text{weighted sampling}
-$$
-
-::: {.columns}
-::: {.column width="49%"}
-**Existing approach**
-
-- Constrained KL minimization
-- Optimize one probability per scenario
-:::
-::: {.column width="49%"}
-**This investigation**
-
-- Unconstrained reduced dual
-- Analytical derivatives and structured solvers
-- Efficiency, accuracy and hardware
-:::
-:::
+- Motivation: entropy calibration in QRAFT
+- Primal → full dual → reduced dual
+- Normalization, derivatives and an interactive exploration
 
 ::: {.notes}
-0:10–0:40. QRAFT context: scenario probabilities are passed to weighted sampling of aligned innovations. Same support does not imply unchanged covariance. Scope is calibration, not full forecasting or portfolio refits.
+The narrative is deliberately short: first establish the problem and its geometry, then use that geometry to make computation safer and cheaper.
 :::
 
-## From the primal to the full dual
+## Motivation: Entropy Calibration in QRAFT
 
-::: {.small-text}
-$n$ scenarios · $k$ features · $B\in\mathbb R^{n\times k}$ (rows $b_i^\top$) · prior $q_i>0$, $\sum q_i=1$ · targets $m\in\mathbb R^k$
-:::
+$$
+(B,q)\;\xrightarrow{\text{calibrate to }m}\;(B,p^*)\;\longrightarrow\;\text{weighted sampling}
+$$
 
-::: {.columns}
-::: {.column width="42%"}
-**Primal — $n$ variables**
-
-$$\begin{aligned}
-\min_{p\geq0}\quad &\sum_i p_i\log(p_i/q_i)\\
-\text{s.t.}\quad &B^\top p=m,\\
-&\mathbf1^\top p=1.
-\end{aligned}$$
-:::
-::: {.column width="58%"}
-**Lagrangian**
-
-$$\begin{aligned}
-\mathcal L={}&D_{\rm KL}(p\|q)+\lambda^\top(B^\top p-m)\\
-&+\alpha(\mathbf1^\top p-1).
-\end{aligned}$$
-
-Stationarity in $p_i$:
-
-$$\log(p_i/q_i)+1+b_i^\top\lambda+\alpha=0$$
-
-$$\Rightarrow\quad p_i=q_i e^{-1-\alpha-b_i^\top\lambda}.$$
-:::
-:::
-
-**Full dual — $k+1$ variables**
-
-$$\max_{\lambda,\alpha}\quad -e^{-1-\alpha}\sum_iq_i e^{-b_i^\top\lambda}-\lambda^\top m-\alpha.$$
+- Same scenarios; new probabilities
+- Preserve the prior distribution as closely as possible
+- Match feature moments: $B^\top p=m$
 
 ::: {.notes}
-0:40–1:20. Explain the two equality multipliers, KL orientation and minimizing the Lagrangian over p. Assume a strictly positive feasible posterior for finite attainment. Source: calibration §2.
+0:40 total motivation. QRAFT reweights historical scenarios; support is fixed, probabilities change.
 :::
 
-## Normalization eliminates a multiplier
+## From the Primal to the Dual
 
-Define the partition function $Z(\lambda)=\sum_i q_i e^{-b_i^\top\lambda}$.
+$n$ scenarios · $k$ features · $B\in\mathbb R^{n\times k}$ · $q_i>0$ · $\sum_iq_i=1$
 
-$$\underbrace{\sum_i p_i}_{=1}=e^{-1-\alpha}Z(\lambda)
+$$\min_{p\ge0}\quad D_{\mathrm{KL}}(p\|q)$$
+
+subject to $B^\top p=m$ and $\mathbf1^\top p=1$.
+
+$$\mathcal L=D_{\mathrm{KL}}(p\|q)+\lambda^\top(B^\top p-m)+\alpha(\mathbf1^\top p-1)$$
+
+$$\log(p_i/q_i)+1+b_i^\top\lambda+\alpha=0
+\quad\Longrightarrow\quad p_i=q_i e^{-1-\alpha-b_i^\top\lambda}.$$
+
+The **full dual is a maximization over $k+1$ multipliers**:
+
+$$\boxed{\max_{\lambda\in\mathbb R^k,\,\alpha\in\mathbb R}
+-\sum_iq_i\exp(-1-\alpha-b_i^\top\lambda)-\lambda^\top m-\alpha}$$
+
+::: {.notes}
+0:40 for the primal, Lagrangian, stationarity and full dual. Identify $b_i$ as scenario $i$'s feature vector.
+:::
+
+## Incorporating Normalization Analytically
+
+Let $Z(\lambda)=\sum_iq_i e^{-b_i^\top\lambda}$.
+
+::: {.fragment}
+$$\sum_ip_i=e^{-1-\alpha}Z(\lambda)=1
 \quad\Longrightarrow\quad \boxed{\alpha=\log Z(\lambda)-1}.$$
-
-::: {.columns}
-::: {.column width="50%"}
-**Normalized posterior**
-
-$$\boxed{p_i(\lambda)=\frac{q_i e^{-b_i^\top\lambda}}{Z(\lambda)}}$$
-
-Nonnegative and normalized for every finite $\lambda$ in exact arithmetic.
-:::
-::: {.column width="50%"}
-**Reduced dual**
-
-$$\min_{\lambda\in\mathbb R^k}\quad\boxed{\rho(\lambda)=\log Z(\lambda)+\lambda^\top m}$$
-
-Unconstrained, smooth, convex.
-:::
 :::
 
-::: {.dimension-strip}
-**2,510** primal variables $\;\longrightarrow\;$ **51** full-dual variables $\;\longrightarrow\;$ **50** reduced-dual variables
+::: {.fragment}
+$$\boxed{p_i(\lambda)=\frac{q_i e^{-b_i^\top\lambda}}{Z(\lambda)}}
+$$
 :::
+
+::: {.fragment}
+Eliminating $\alpha$ and reversing the sign gives the **reduced dual minimization**:
+$$\boxed{\min_{\lambda\in\mathbb R^k}\quad \rho(\lambda)=\log Z(\lambda)+\lambda^\top m}$$
+:::
+
+<div class="dimension-strip">2,510 primal variables → 51 full-dual variables → 50 reduced-dual variables</div>
 
 ::: {.notes}
-1:20–2:00. Substitute alpha into the full dual and reverse its sign. Normalization is built into the parametrization, not an extra numerical constraint. Strict feasibility ensures a finite minimizer; the dimensionality comparison is not a runtime claim.
+0:35. Distinguish the full dual maximization from the reduced minimization. Eliminate normalization analytically; do not dwell on algebra.
 :::
 
-## The derivatives follow from normalization
+## Deriving the Gradient and Hessian {.smaller}
 
-Let $\mu=B^\top p=\sum_i p_i b_i$.
+Let $b_i$ be the feature vector for scenario $i$, and $\mu=B^\top p$.
 
-::: {.columns}
-::: {.column width="48%"}
-**First derivative**
-
-$$\begin{aligned}
-\nabla\log Z
-&=\frac{-\sum_iq_i e^{-b_i^\top\lambda}b_i}{Z}\\
-&=-\mu.
-\end{aligned}$$
-
-$$\boxed{g=m-B^\top p}$$
-
-Moment discrepancy; $g=0$ means calibration.
+::: {.fragment}
+**1 · Normalized posterior**
+$$p_i(\lambda)=\frac{q_i\exp(-b_i^\top\lambda)}{Z(\lambda)}$$
 :::
-::: {.column width="52%"}
-**Differentiate the normalized weights**
-
-$$\begin{aligned}
-\log p_i&=\log q_i-b_i^\top\lambda-\log Z\\
-\nabla p_i&=-p_i(b_i-\mu).
-\end{aligned}$$
-
-The derivative of the denominator creates the centering term $\mu$.
+::: {.fragment}
+**2 · Differentiate the log-normalizer**
+$$\nabla\log Z(\lambda)=-\sum_i p_i(\lambda)b_i=-\mu$$
 :::
+::: {.fragment}
+**3 · Gradient: target-minus-current moment**
+$$\boxed{g=\nabla\rho=m-B^\top p=m-\mu}$$
 :::
 
-$$\begin{aligned}
-H&=-\sum_i b_i(\nabla p_i)^\top
-=\sum_i p_i b_i b_i^\top-\mu\mu^\top\\
-&=\boxed{B^\top[\operatorname{diag}(p)-pp^\top]B=\operatorname{Cov}_{p}(b)}.
-\end{aligned}$$
-
-::: {.small-text}
-Positive semidefinite; positive definite if $[\mathbf1,B]$ has full column rank and $p_i>0$.
+::: {.fragment}
+**4 · Differentiate the normalized posterior**
+$$\nabla p_i=-p_i(b_i-\mu)$$
 :::
 
-::: {.notes}
-2:00–3:00. Main derivation. Differentiate log p explicitly, then differentiate g using the chain rule. Explain that the rank-one correction comes from normalization, not from a computational approximation. SPD follows because a nonzero linear combination of features cannot be constant on the support under the rank condition.
+::: {.fragment}
+**5 · Hessian: posterior-weighted covariance**
+$$\boxed{H=\nabla^2\rho=B^\top\operatorname{diag}(p)B-\mu\mu^\top
+=B^\top[\operatorname{diag}(p)-pp^\top]B=\operatorname{Cov}_p(b)}$$
 :::
 
-## Explore the normalized dual {#demo}
+The $-\mu\mu^\top$ correction comes from differentiating normalization.
 
-One-feature demonstration · move the multiplier slider or select **Opt.**
+- **Gradient:** moment discrepancy — a natural convergence diagnostic.
+- **Hessian:** covariance structure — exploitable computationally.
+- Feasibility / positive definiteness / uniqueness are distinct: strict feasibility supplies a positive feasible posterior and, under the relevant regularity, finite optimal multipliers. $H\succeq0$ always; $p_i>0$ plus full column rank of $[\mathbf1,B]$ gives $H\succ0$ and strict convexity (hence a unique reduced-dual minimizer).
+
+## Interactive Exploration of the Reduced Dual
+
+Move the multiplier slider or select **Opt.**
 
 ```{python}
 #| label: fig-normalization
 _ = plot_normalization()
 ```
 
-::: {.small-text}
-At $\lambda=0$: $p=q$. At the optimum: $g=0$; normalization holds throughout (up to floating-point error).
+::: {.notes}
+0:50. Follow the derivative chain and emphasize the normalization-induced covariance correction. The gradient is the target-minus-moment diagnostic; then briefly show the toy slider.
+:::
+
+## Part II — Structure-Aware Computation
+
+::: {.lead}
+**How can we exploit the mathematical structure in our implementation?**
+:::
+
+1. Stable normalization
+2. Covariance without a dense diagonal
+3. Newton direction from a structured linear system
+4. Shared intermediates and cached backtracking
+
+## Numerical Stability — Log-Sum-Exp {.part-ii}
+
+**1 · Original formulation**
+
+$$p_i=\frac{\exp(z_i)}{\sum_j\exp(z_j)},\qquad z=\log q-B\lambda$$
+
+**2 · Computational limitation**
+
+A common shift leaves $p$ unchanged, but intermediate $\exp(z_i)$ can overflow. Then the ratio becomes `NaN` even when the final probabilities are representable.
+
+::: {.notes}
+0:25 across the failure and stable-formulation slides. Move the slider to overflow before explaining the shift-invariant posterior.
 :::
 
 ::: {.notes}
-3:00–3:30. Start at zero, move toward the optimum, then past it. Point to the changing weighted mean and objective, sign of g and positive variance H. This illustrative toy uses the real analytical_evaluation, posterior_probabilities and custom_newton functions, not a new solver or the historical benchmark.
+Show the direct computation first; advance to the next slide to apply large common shifts. Return here for the stable formulation and implementation after demonstrating failure.
 :::
 
-## Exploiting the structure: stable normalization
+## Log-Sum-Exp: Make the Failure Visible
 
-$$z=\log q-B\lambda,\qquad \ell=\operatorname{logsumexp}(z),\qquad p=e^{z-\ell}$$
-
-::: {.columns}
-::: {.column width="54%"}
-**Stable posterior — `dual.py`**
-
-```python
-log_weights = jnp.asarray(log_prior) - jnp.asarray(features) @ jnp.asarray(
-    multipliers
-)
-log_partition = logsumexp(log_weights)
-return jnp.exp(log_weights - log_partition)
-```
-
-This avoids overflow even when raw exponentials are enormous.
-:::
-::: {.column width="46%"}
-**Why normalize in log space?**
+Start with $[0,1,2]$. Add a common shift from 0 to 1,000.
 
 ```{python}
-#| label: stable-normalization
+#| label: fig-stable-demo
 _ = stable_demo()
 ```
 
-The direct exponential overflows; log-sum-exp returns a normalized posterior.
+- Direct panel: shifted log-weights, exponentials and probabilities; at large shifts, overflow produces invalid probabilities.
+- Slider comparison demonstrates the invariant posterior $(0.090,0.245,0.665)$ on the stable side.
+- The slider is client-side Plotly interactivity; no live Python kernel is required.
+
+## Log-Sum-Exp: Stable Equivalent {.part-ii}
+
+**3 · Equivalent formulation** — a common shift changes neither normalized probabilities nor the objective's posterior:
+
+$$c=\max_j z_j,\qquad \ell=c+\log\sum_j\exp(z_j-c),\qquad p_i=\exp(z_i-\ell)$$
+
+**4 · Actual implementation — `dual.py`**
+
+```python
+log_weights = log_prior - features @ multipliers
+log_partition = logsumexp(log_weights)
+posterior = jnp.exp(log_weights - log_partition)
+```
+
+The interactive stable panel above remains approximately unchanged as the direct calculation overflows.
+
+## Computational Efficiency — Hessian Construction {.part-ii}
+
+**1 · Original formulation**
+
+$$H=B^\top\operatorname{diag}(p)B-\mu\mu^\top$$
+
+**2 · Computational limitation**
+
+Explicitly materializing $\operatorname{diag}(p)\in\mathbb R^{n\times n}$ stores mostly zeros and performs unnecessary matrix work.
+
+::: {.fragment}
+**3 · Equivalent formulation**
+
+$$\operatorname{diag}(p)B\equiv p[:,\text{None}]\odot B$$
+
+Each row of $B$ is scaled by its corresponding probability.
 :::
-:::
 
-::: {.notes}
-3:30–3:50. Show the real implementation pattern: form log weights, reduce with logsumexp, exponentiate only after subtracting the log partition. The demo uses a normalized uniform prior; its log weights differ from the report's overflow example by a common shift.
-:::
-
-## Exploiting the structure: covariance without a dense diagonal {.code-slide}
-
-$$H=B^\top[\operatorname{diag}(p)-pp^\top]B
-= B^\top\operatorname{diag}(p)B-\mu\mu^\top$$
-
-::: {.columns}
-::: {.column width="43%"}
-**Broadcast the weights, not a matrix**
+::: {.fragment}
+**4 · Implementation — `dual.py`**
 
 ```python
 weighted_features = posterior[:, None] * features
-hessian = features.T @ weighted_features - outer(
-    weighted_mean, weighted_mean
+hessian = (
+    features.T @ weighted_features
+    - jnp.outer(weighted_mean, weighted_mean)
 )
 ```
-
-No $n\times n$ diagonal is materialized.
-
-- Dense diagonal route: $O(n^2k+nk^2)$
-- Broadcasting route: $O(nk^2)$
-- Auxiliary storage: $O(nk+k^2)$
 :::
-::: {.column width="57%"}
-**Actual combined evaluation — `dual.py`**
 
-```python
-posterior = jnp.exp(log_weights - log_partition)
-weighted_mean = features_array.T @ posterior
-weighted_features = posterior[:, None] * features_array
-hessian = features_array.T @ weighted_features - jnp.outer(
-    weighted_mean, weighted_mean
-)
+## Hessian Construction: Structure, Memory and Cost
+
+```{python}
+#| label: fig-hessian-memory
+_ = hessian_memory_demo()
 ```
 
-Reuse $z,\ell,p,\mu$ for objective, gradient and Hessian.
+::: {.fragment}
+Five scenarios × three features: the diagonal matrix computes the same row scaling as a probability column with broadcasting.
+
+```{python}
+#| label: fig-hessian-matrix
+_ = hessian_matrix_demo()
+```
 :::
+
+- Default: $n=2{,}510$
+- Dense float64 diagonal: $8n^2$ bytes
+- Probability vector: $8n$ bytes
+- This is the diagonal representation alone—not total algorithm memory.
+
+::: {.fragment}
+Conventional dense-operation counts:
+
+$$\text{dense diagonal: }O(n^2k+nk^2)\qquad\longrightarrow\qquad
+\text{row scaling: }O(nk^2).$$
+
+These are theoretical comparisons, not independently measured speedups.
 :::
 
 ::: {.notes}
-3:50–4:10. Broadcasting computes the weighted second moment without constructing an n-by-n matrix. The centered covariance uses a rank-one correction; uncentered covariance can suffer cancellation. Complexity and storage counts are theoretical, not a speed measurement.
+0:35 across Hessian slides. Diagonal storage is $O(n^2)$, not total algorithm storage. The uncentered covariance expression may lose precision through finite-precision cancellation.
 :::
 
-## Exploiting the structure: Newton's method {.code-slide}
+## Efficient Linear Algebra — Newton Direction {.part-ii}
 
-::: {.columns}
-::: {.column width="47%"}
-**Cholesky Newton direction**
+**1 · Original formulation**
+
+$$d=-H^{-1}g$$
+
+**2 · Computational limitation**
+
+- Forming $H^{-1}$ does extra work and can amplify numerical error.
+- A generic factorization ignores that $H$ is a covariance matrix and is symmetric positive definite.
+
+::: {.fragment}
+**3 · Equivalent formulation**
+
+$$Hd=-g,\qquad H=LL^\top,\qquad Ly=-g,\qquad L^\top d=y.$$
+
+Cholesky uses the SPD structure.
+With strictly positive posterior weights and full column rank of $[\mathbf1,B]$, the covariance Hessian is mathematically SPD. Finite-precision factorization can still fail.
+:::
+
+::: {.fragment}
+**4 · Implementation — `dual.py`**
 
 ```python
 factorization = cho_factor(hessian, lower=True)
 direction = cho_solve(factorization, -gradient)
 ```
 
-Exact curvature; no explicit matrix inverse.
-
-$$Hd=-g,\qquad H=LL^\top$$
+General LU: approximately $2k^3/3$ flops · Cholesky: approximately $k^3/3$ flops. Both are cubic; Cholesky exploits structure.
 :::
-::: {.column width="53%"}
-**Project once for backtracking**
+
+::: {.notes}
+0:20. Connect the covariance Hessian and rank condition to Cholesky, while noting finite-precision limitations.
+:::
+
+## Avoiding Redundant Computation — Shared Intermediates {.part-ii}
+
+**1 · Natural computation:** evaluate $\rho$, $g$ and $H$ separately.
+
+**2 · Limitation:** each evaluation can repeat $B\lambda$, normalization and weighted moments.
+
+::: {.fragment}
+**3 · Shared dependency graph**
+
+```{python}
+#| label: fig-dependency
+_ = dependency_diagram()
+```
+:::
+
+::: {.fragment}
+**4 · `analytical_evaluation()` reuses the chain**
+
+```python
+from jax.scipy.special import logsumexp
+z = log_prior - features @ multipliers
+ell = logsumexp(z)
+posterior = jnp.exp(z - ell)
+weighted_mean = features.T @ posterior
+objective = ell + multipliers @ targets
+gradient = targets - weighted_mean
+weighted_features = posterior[:, None] * features
+hessian = features.T @ weighted_features - jnp.outer(weighted_mean, weighted_mean)
+```
+:::
+
+::: {.notes}
+0:20. Highlight shared $p$ and $\mu$; this reuses intermediates without changing the mathematics.
+:::
+
+## Avoiding Redundant Computation — Cached Backtracking {.part-ii}
+
+**1 · Natural candidate step**
+
+$$\log(q)-B(\lambda+td)$$
+
+**2 · Limitation:** for a fixed direction $d$, recomputing $B(\lambda+td)$ repeats the same matrix-vector product at every trial step.
+
+::: {.fragment}
+**3 · Equivalent formulation**
+
+$$z-t(Bd)$$
+
+Precompute $Bd$ once.
+:::
+
+::: {.fragment}
+**4 · Implementation — `solvers.py` + `dual.py`**
 
 ```python
 projected_direction = features @ direction
-for step in trial_steps:
-    candidate = logsumexp(
-        log_weights - step * projected_direction
-    ) + current_linear + step * directional_linear
-    if candidate <= objective + c * step * (gradient @ direction):
-        break
+current_linear_term = multipliers @ targets
+directional_linear_term = direction @ targets
+for step_size in trial_steps:
+    candidate = candidate_dual_objective(
+        step_size, log_weights, projected_direction,
+        current_linear_term, directional_linear_term
+    )
 ```
 
-Each trial reuses $Bd$: $O(rnk)\to O(nk+rn)$.
-:::
-:::
+```python
+def candidate_dual_objective(t, z, Bd, linear, directional_linear):
+    return logsumexp(z - t * Bd) + linear + t * directional_linear
+```
 
-::: {.small-text}
-Cholesky plus Armijo backtracking · stop when $\|g\|_\infty$ is small · JIT compiles numerical kernels, not the full Python loop.
+For $r$ candidate evaluations (not a whole Newton iteration):
+$$O(rnk)\;\longrightarrow\;O(nk+rn).$$
 :::
-
-| Solver | Curvature | Leading cost / iteration* |
-|:--|:--|:--|
-| Custom Newton | Exact Hessian + backtracking | $O(nk^2+k^3)$ |
-| Trust-exact | Exact Hessian + trust region | $O(nk^2+k^3)$ |
-| BFGS | Approximate inverse Hessian | $O(nk+k^2)$ |
 
 ::: {.notes}
-4:10–4:50. Tie positive-definite covariance to Cholesky solves. Armijo requires sufficient decrease. Cache Bd because the direction stays fixed while the trial step changes. BFGS trades cheaper iterations for approximate curvature. The snippets mirror `dual.py` and `solvers.py`; line-search pseudocode is shortened for presentation.
+0:15. The direction is fixed: one $Bd$ projection, then cheap candidate reductions.
 :::
 
+## Optimization Algorithms: Curvature, Cost and Step Selection
 
-## Experimental design and validation
+| Method | Derivatives / curvature | Step selection | Leading iteration cost* |
+|:--|:--|:--|:--|
+| Custom Newton | Analytical gradient + exact Hessian; Cholesky | Armijo backtracking | $O(nk^2+k^3)$ |
+| SciPy trust-exact | Analytical or AD; exact Hessian | Trust region | $O(nk^2+k^3)$ |
+| SciPy BFGS | Analytical or AD; approximate inverse Hessian | Line search | $O(nk+k^2)$ |
 
-::: {.columns}
-::: {.column width="51%"}
-**Historical data**
+Exact curvature can reduce iterations but costs more; quasi-Newton avoids explicit Hessians but may require more iterations. The preferred method depends on $n$, $k$ and conditioning.
 
-- 2,510 complete daily scenarios, 469 assets
+*Excludes additional step-selection evaluations. Trust-exact cost assumes the structured analytical Hessian.
+
+::: {.notes}
+0:50 total for this comparison, experimental setup and independent validation. Frame what the measured algorithms trade off; avoid algorithm derivations.
+:::
+
+## Experimental Design and Validation
+
+- 2,510 complete daily scenarios; 469 assets
 - Baseline: $n=2510$, $k=50$, uniform $q$
-- $m_j=\bar b_j+u_j\sigma_j$, $u_j\sim U(-0.1,0.1)$
-:::
-::: {.column width="49%"}
-**Experimental controls**
-
-- LP checks strict feasibility; shrink targets if needed
-- Median warm solves; synchronize JAX
-- Validate in original units; exclude warm-up
-:::
-:::
-
-**Independent primal reference** — recorded nonuniform-prior, five-scenario, three-constraint example:
+- Targets are perturbed feature means, with feasibility checks
+- Original primal reference: CVXPY/CLARABEL
 
 ```{python}
-#| label: toy-validation
+#| label: fig-validation
 _ = plot_validation()
 ```
 
 ::: {.notes}
-4:50–5:30. CVXPY/CLARABEL solves the original primal independently. Recorded objective and probability agreement; additional derivative checks run on render. LP margin ≈0.77 for the baseline means a feasible positive witness exists, not that the optimum retains 77% prior mass. Source: calibration §§6–8.
+This validates the reduced-dual implementation against an independent primal solve and includes a nonzero-multiplier derivative check.
 :::
 
-## Experiment 1 · Analytical derivatives and JIT
+## Analytical vs. Automatic Differentiation and JIT
 
-Fixed problem · $n=2510,\ k=50$ · raw features · float64 CPU · 10 warm solves
+**Raw trust-exact, settings held constant:** analytical is **5.60× faster without JIT** (167.91 vs 29.98 ms), but **1.37× with JIT** (9.72 vs 7.08 ms). Compiled raw-feature BFGS slightly favors AD (74.15 vs 82.43 ms).
 
 ```{python}
 #| label: fig-derivatives-jit
 _ = plot_derivatives_jit()
 ```
 
-::: {.small-text}
-Compare like with like: derivative backend at fixed compilation; JIT at fixed backend. Custom Newton: 16.58 → 5.38 ms (5 iterations in both cases).
-:::
+```{python}
+#| label: takeaway-derivatives
+empirical_takeaways("derivatives")
+```
+
+Comparisons hold algorithm, preprocessing and other settings constant.
 
 ::: {.notes}
-5:30–6:05. Discuss the uncompiled and compiled pairs; AD is not always slower after JIT (BFGS). Hover for iteration counts and IQRs. Runtime changes within a method/backend pair with fixed features do not imply the same result at other problem sizes.
+0:30. Compare like-for-like pairs and stress that compilation changes the relative result.
 :::
 
-## Experiment 1 · Standardization changes coordinates
+## Conditioning and Optimization Performance
 
-$$\widetilde B=(B-\mathbf1a^\top)S^{-1},\quad
-\widetilde m=S^{-1}(m-a),\quad
-\widetilde H=S^{-1}HS^{-1}$$
+**Standardization cuts compiled BFGS from 381 to 23 iterations and runtime by 15.0×.**
+
+$$\widetilde B=(B-\mathbf1a^\top)S^{-1},\qquad \widetilde m=S^{-1}(m-a)$$
 
 ```{python}
 #| label: fig-standardization
 _ = plot_standardization()
 ```
 
-::: {.small-text}
-Same feasible probabilities because $\mathbf1^\top p=1$. Initial condition number: 207.1 → 97.1. All shown configurations compiled.
-:::
+```{python}
+#| label: takeaway-standardization
+empirical_takeaways("standardization")
+```
+
+- The affine transformation preserves feasible posteriors and the calibrated solution while changing optimization geometry. Initial condition number: 207.1 → 97.1.
+- Exact Newton steps are invariant under invertible affine reparameterization in exact arithmetic with corresponding starts and compatible step selection. BFGS/trust-region methods, finite precision and stopping rules can be sensitive. Condition number alone does not explain runtime.
 
 ::: {.notes}
-6:05–6:45. Raw vs standardized within each solver with derivative backend held fixed. BFGS uses identity initialization, exact Newton directions are affine invariant, trust region geometry changes. Internal stopping thresholds differ; all assessed at the original-unit 1e-8 tolerance. No isolated causal attribution to condition number.
+0:30. Lead with the BFGS iteration/runtime change. Scaling preserves the solution but changes geometry; do not claim condition number alone caused the speedup.
 :::
 
-## Experiment 2 · Scalability
+## Scalability: Algorithm Rankings Change with Dimension
 
-Compiled standardized dual solvers vs fresh CVXPY/CLARABEL primal solves · original-unit tolerance $10^{-8}$
+**Question:** how do recorded runtimes change with $n$ and $k$?
 
 ```{python}
 #| label: fig-scaling
 _ = plot_scaling()
 ```
 
-::: {.small-text}
-Left: vary scenarios $n$ at fixed $k$. Right: vary constraints $k$ at fixed $n$. Hover for convergence and feasibility details; click legends to isolate a solver.
-:::
+- Left: vary scenarios at fixed $k=50$
+- Right: vary constraints at fixed $n=2510$
+- Custom Newton is not fastest at smaller dimensions; its relative performance improves as constraint dimension grows.
+- CVXPY includes fresh construction, canonicalization and solving; JAX timings exclude initial compilation. These compare workflows, not isolated algorithms. Gaps denote unsuccessful runs.
+
+```{python}
+#| label: takeaway-scaling
+empirical_takeaways("scaling")
+```
 
 ::: {.notes}
-6:45–7:35. Compare measured growth and leading iteration costs. At (2510,50) 740.39 vs 4.67 ms (primal vs custom Newton); at (2510,469) 14648.70 vs 108.75 ms. CVXPY includes fresh construction/canonicalization, JIT compilation excluded. Targets and conditioning change; at 469, target adjustment scale is 0.5. These are implementation comparisons, not an inferred universal complexity law.
+0:35. The ranking changes with $k$; explain timing boundaries before comparing CVXPY and compiled JAX workflows.
 :::
 
-## Experiment 3 · Precision and calibration accuracy
+## Numerical Precision
 
-Compiled analytical Newton · $n=2510$ · local CPU · same targets per dimension
+**At $10^{-8}$ float32 does not validate at any tested dimension; float64 passes all three. At $10^{-6}$ both pass all tested dimensions.**
 
 ```{python}
 #| label: fig-precision
 _ = plot_precision()
 ```
 
-::: {.small-text}
-Strict $10^{-8}$: crosses = returned but invalid; missing FP32 point = max iterations. Relaxed $10^{-6}$: all six configurations valid.
-:::
+| Tolerance | $k=50$ | $k=200$ | $k=469$ |
+|:--|:--|:--|:--|
+| $10^{-8}$ float32 | ✕ validation fail | ✕ validation fail | ! iteration limit |
+| $10^{-8}$ float64 | ✓ pass | ✓ pass | ✓ pass |
+| $10^{-6}$ float32 / float64 | ✓ both pass | ✓ both pass | ✓ both pass |
+
+```{python}
+#| label: verify-precision-records
+empirical_takeaways("validation")
+```
+
+Internal convergence is not a correctness certificate: independent validation checks normalization and moments in original feature units using float64. Machine precision and conditioning inform interpretation but provide no definitive error bound. Unsuccessful runs are not performance wins.
 
 ::: {.notes}
-7:35–8:25. Moment and normalization errors evaluated in original float64 units without renormalizing. Compare valid timings only. FP32 strict normalization errors 1.41e-7 and 1.60e-8 for k=50 and 200; k=469 fails to converge. Initial condition number rises to 45,316. Machine eps is 1.19e-7 vs 2.22e-16; kappa times epsilon is a heuristic for linear-solve sensitivity, not a bound for final posterior error.
+0:25. The main finding is failed independent float32 validation at strict tolerance, not its runtime.
 :::
 
-## Experiment 4 · CPU vs GPU
+## Hardware Acceleration
 
-SCF: AMD EPYC 7643 vs NVIDIA A100 80GB · 5 warm solves · same solver · $10^{-6}$ tolerance
+**CPU wins at $k=50$; GPU benefit grows with dimension. At $k=469$, float64 GPU is 11.69× faster.**
 
 ```{python}
 #| label: fig-hardware
 _ = plot_hardware()
 ```
 
-::: {.small-text}
-All 12 configurations pass. Speedup above 1 favors GPU; right panel is total runtime divided by iterations, not a separately timed kernel.
-:::
+- Recorded SCF comparison: AMD EPYC 7643 vs NVIDIA A100 80GB
+- GPU float32 and float64 totals are relatively similar at the largest dimension. The right panel is runtime per iteration, distinct from total runtime.
+- Tested hardware: AMD EPYC 7643 / NVIDIA A100 80GB; software environment and tolerance specific. Transfers/compilation excluded; no mechanism claimed without profiling.
+
+```{python}
+#| label: takeaway-hardware
+empirical_takeaways("hardware")
+```
 
 ::: {.notes}
-8:25–9:10. CPU wins at k=50. At k=200 FP32 medians differ little relative to IQR. At k=469 FP64 GPU speedup ~11.69x; GPU float32/64 total times 38.46/40.81 ms, close relative to IQRs. Four allocated CPU resources, not verified threads. Synchronization/parallelism are plausible mechanisms, not profiled causes. Transfers/compilation excluded; no strict-tolerance GPU experiment. Do not compare these timings directly to the local CPU results.
+0:20. State the hardware-specific trend and distinguish total runtime from runtime per iteration.
 :::
 
-## Conclusions and next steps
+## Conclusions and Future Research
 
-::: {.lead}
-Normalization $\;\longrightarrow\;$ moment gradient + covariance Hessian $\;\longrightarrow\;$ structure-aware computation
-:::
+$$\text{reformulate}\;\longrightarrow\;\text{exploit covariance structure}\;\longrightarrow\;\text{validate empirically}$$
 
-::: {.columns}
-::: {.column width="49%"}
-**What to conclude from the results**
+- Analytical normalization removes a variable and exposes a covariance Hessian.
+- Log-sum-exp, row scaling, Cholesky and cached projections follow from that structure.
+- Recorded evidence supports careful claims about derivatives, conditioning, scaling, precision and hardware.
 
-- Dual dimension and solver costs
-- Derivatives, JIT and conditioning
-- Accuracy versus speed; CPU/GPU trade-offs
-:::
-::: {.column width="49%"}
-**Scope and next research**
-
-- Equality-constrained calibration
-- Warm solves; one hardware comparison
-- Infinitesimal jackknife sensitivity using the fitted estimating equation and its Jacobian
-:::
-:::
+**Future research:** warm solves, broader hardware studies, and sensitivity analysis through the fitted estimating equation.
 
 ::: {.notes}
-9:10–9:30. State your own synthesis and one limitation. IJ is future sensitivity analysis, not another optimizer. No claim of downstream portfolio equivalence.
+0:30. Close with the narrative: normalization exposes structure; structure informs implementation; measured gains depend on configuration and accuracy.
 :::
 
-## Backup · Reproducibility {.smaller}
+## Backup — Reproducibility
 
-- **Recorded data:** `results/*.csv` extracted directly from the final calibration and hardware HTML report tables. No expensive benchmark is rerun.
-- **Live calculations:** `slide_support.py` imports the original `calibration_core/dual.py` and `solvers.py`. The slider states, Newton optimum, stable posterior and derivative checks are evaluated at render time.
-- **Optional further experiments:** original `problems.py` and `benchmarking.py` included unchanged; require CVXPY for their imports. Historical return data are not bundled.
-- **Sources:** calibration §§2–10; hardware §11, SCF job 5273755; STAT 243 units 8, 10, 11.
-- **Render:** `QUARTO_PYTHON=.venv/bin/python quarto render notebooks/qraft_stat243_slides.qmd` from the project directory with the dependencies in `.venv`.
+- Data: `results/*.csv`; loaded from relative project paths
+- Presentation helpers: `src/slide_support.py`
+- Algorithms reused unchanged from `src/entropy_calibration/dual.py` and `solvers.py`
+- Render from the project root:
 
-::: {.notes}
-Backup only. Not included in the 9:30 allocation. Open the original HTML reports for complete tables and discussion.
-:::
+```bash
+QUARTO_PYTHON=.venv/bin/python quarto render notebooks/qraft_stat243_slides.qmd
+```
+
+- Interactive Plotly sliders are embedded in the HTML and do not require a live kernel.
