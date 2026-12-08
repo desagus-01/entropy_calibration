@@ -249,9 +249,12 @@ $$
 H(\lambda)
 &=\nabla_\lambda^2\rho(\lambda)\\
 &=B^\top\left[\operatorname{diag}(p)-pp^\top\right]B\\
-&=B^\top\operatorname{diag}(p)B-\mu\mu^\top.
+&=B^\top\operatorname{diag}(p)B-\mu\mu^\top\\
+&=D^\top\operatorname{diag}(p)D,
 \end{aligned}
 $$
+
+where $D=B-\mathbf1\mu^\top$ is the centered feature matrix.
 
 The gradient represents the discrepancy between the target
 and posterior moments, while the Hessian is the weighted
@@ -317,18 +320,27 @@ Using broadcasting, we can perform this operation directly
 without constructing the diagonal matrix.
 
 ```{python}
+def centered_features(features, weighted_mean):
+    return features - weighted_mean
+
+def weighted_covariance(centered, adjusted):
+    return centered.T @ (adjusted[:, None] * centered)
+
 def analytical_hessian(multipliers, features, log_prior):
-    posterior = posterior_probabilities(
-        multipliers, features, log_prior
+    features_array = jnp.asarray(features)
+    adjusted = posterior_probabilities(
+        multipliers, features_array, log_prior
     )
+    weighted_mean = features_array.T @ adjusted
+    centered = centered_features(features_array, weighted_mean)
+    return weighted_covariance(centered, adjusted)
 
-    weighted_mean = features.T @ posterior
-    weighted_features = posterior[:, None] * features
-
-    return (
-        features.T @ weighted_features
-        - jnp.outer(weighted_mean, weighted_mean)
-    )
+def direct_hessian(multipliers, features, log_prior):
+    features = jnp.asarray(features)
+    adjusted = posterior_probabilities(multipliers, features, log_prior)
+    weighted_mean = features.T @ adjusted
+    centered = centered_features(features, weighted_mean)
+    return centered.T @ jnp.diag(adjusted) @ centered
 ```
 
 The resulting computational costs, assuming conventional
@@ -343,15 +355,9 @@ This improvement is particularly relevant when the number
 of scenarios is substantially larger than the number
 of moment constraints.
 
-We use the uncentered covariance representation to avoid
-explicitly centering the feature matrix at each evaluation.
-This exchanges an $O(nk)$ centering operation for an
-$O(k^2)$ rank-one correction.
+We use the centered representation of the weighted covariance matrix to avoid potential numerical cancellation when subtracting the outer product of the weighted mean from the second-moment matrix.
 
-However, subtracting $\mu\mu^\top$ from the second-moment
-matrix can introduce cancellation errors when the feature
-means are large relative to their variability. This is a
-potential numerical limitation of our chosen representation.
+As before, multiplication by the diagonal probability matrix is implemented through broadcasting, avoiding the construction of an $n\times n$ matrix.
 
 ### 4.4 Reusing intermediate calculations
 
@@ -381,18 +387,14 @@ def analytical_evaluation(
         multipliers, features, log_prior
     )
 
-    posterior = jnp.exp(log_weights - log_partition)
-    weighted_mean = features.T @ posterior
+    adjusted = jnp.exp(log_weights - log_partition)
+    weighted_mean = features.T @ adjusted
 
     objective = log_partition + multipliers @ targets
     gradient = targets - weighted_mean
 
-    weighted_features = posterior[:, None] * features
-
-    hessian = (
-        features.T @ weighted_features
-        - jnp.outer(weighted_mean, weighted_mean)
-    )
+    centered = centered_features(features, weighted_mean)
+    hessian = weighted_covariance(centered, adjusted)
 
     return objective, gradient, hessian, log_weights
 ```

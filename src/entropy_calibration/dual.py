@@ -62,6 +62,18 @@ automatic_objective_gradient: Callable[..., tuple[Array, Array]] = jax.value_and
 )
 
 
+def centered_features(features: ArrayLike, weighted_mean: ArrayLike) -> Array:
+    """Center each feature column at its probability-weighted mean."""
+    return jnp.asarray(features) - jnp.asarray(weighted_mean)
+
+
+def weighted_covariance(centered: ArrayLike, adjusted: ArrayLike) -> Array:
+    """Compute a weighted covariance without constructing a diagonal matrix."""
+    centered_array = jnp.asarray(centered)
+    adjusted_array = jnp.asarray(adjusted)
+    return centered_array.T @ (adjusted_array[:, None] * centered_array)
+
+
 def analytical_gradient(
     multipliers: ArrayLike,
     features: ArrayLike,
@@ -78,12 +90,10 @@ def analytical_hessian(
 ) -> Array:
     """Compute the weighted feature covariance Hessian without a dense diagonal."""
     features_array = jnp.asarray(features)
-    posterior = posterior_probabilities(multipliers, features_array, log_prior)
-    weighted_mean = features_array.T @ posterior
-    weighted_features = posterior[:, None] * features_array
-    return features_array.T @ weighted_features - jnp.outer(
-        weighted_mean, weighted_mean
-    )
+    adjusted = posterior_probabilities(multipliers, features_array, log_prior)
+    weighted_mean = features_array.T @ adjusted
+    centered = centered_features(features_array, weighted_mean)
+    return weighted_covariance(centered, adjusted)
 
 
 def direct_hessian(
@@ -91,11 +101,10 @@ def direct_hessian(
 ) -> Array:
     """Compute the Hessian with an explicit diagonal, for comparison only."""
     features_array = jnp.asarray(features)
-    posterior = posterior_probabilities(multipliers, features_array, log_prior)
-    weighted_mean = features_array.T @ posterior
-    return features_array.T @ jnp.diag(posterior) @ features_array - jnp.outer(
-        weighted_mean, weighted_mean
-    )
+    adjusted = posterior_probabilities(multipliers, features_array, log_prior)
+    weighted_mean = features_array.T @ adjusted
+    centered = centered_features(features_array, weighted_mean)
+    return centered.T @ jnp.diag(adjusted) @ centered
 
 
 def analytical_evaluation(
@@ -111,14 +120,12 @@ def analytical_evaluation(
     log_weights, log_partition = log_normalizer(
         multipliers_array, features_array, log_prior
     )
-    posterior = jnp.exp(log_weights - log_partition)
-    weighted_mean = features_array.T @ posterior
+    adjusted = jnp.exp(log_weights - log_partition)
+    weighted_mean = features_array.T @ adjusted
     objective = log_partition + multipliers_array @ targets_array
     gradient = targets_array - weighted_mean
-    weighted_features = posterior[:, None] * features_array
-    hessian = features_array.T @ weighted_features - jnp.outer(
-        weighted_mean, weighted_mean
-    )
+    centered = centered_features(features_array, weighted_mean)
+    hessian = weighted_covariance(centered, adjusted)
     return objective, gradient, hessian, log_weights
 
 

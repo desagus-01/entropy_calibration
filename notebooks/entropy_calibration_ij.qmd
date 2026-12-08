@@ -1,0 +1,479 @@
+---
+title: "Entropy calibration: observation influence"
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    code-fold: false
+    embed-resources: true
+jupyter: python3
+execute:
+  echo: true
+  error: false
+  cache: false
+---
+
+
+```{python}
+#| include: false
+from pathlib import Path
+import sys
+
+# Quarto may launch the kernel with either the notebook or project root as cwd.
+PROJECT_ROOT = next(
+    path for path in (Path.cwd(), *Path.cwd().parents)
+    if (path / "src" / "entropy_calibration").is_dir()
+)
+sys.path.insert(0, str(PROJECT_ROOT / "src"))
+
+import jax
+jax.config.update("jax_enable_x64", True)
+import pandas as pd
+from time import perf_counter
+from IPython.display import display, Markdown
+
+from entropy_calibration.ij_experiments import (
+    load_returns, historical_problem, fit_baseline, baseline_summary,
+    leave_one_out, summarize_loo, plot_loo,
+    block_experiment, plot_blocks, stress_experiment, plot_stress,
+    leverage_comparison, annotated_top_dates, original_influence_comparison,
+    time_influence, largest_mass_table,
+)
+
+pd.set_option("display.max_columns", None)
+pd.set_option("display.float_format", lambda x: f"{x:.6g}")
+
+DATA_PATH = PROJECT_ROOT / "data" / "sp500_returns.parquet"
+if not DATA_PATH.exists():
+    DATA_PATH = PROJECT_ROOT / "sp500_returns.parquet"
+
+panel = load_returns(DATA_PATH)
+assert panel.returns.shape == (2510, 469)
+problem = historical_problem(panel, n=2510, k=50, seed=42, maximum_adjustment=0.1)
+base = fit_baseline(problem)
+influence_ms = time_influence(base)
+start = perf_counter()
+loo = leave_one_out(base, progress=False)
+loo_seconds = perf_counter() - start
+summary, top10 = summarize_loo(loo, k=10)
+```
+
+```{python}
+#| echo: false
+display(Markdown(
+    f"Giordano et al.'s infinitesimal jackknife (IJ) is applied to entropy calibration "
+    f"using ten years of S&P 500 constituent returns. The IJ recovered "
+    f"**{int(summary['Top-k recovery'])} of the {int(summary['k'])} most influential dates** "
+    f"and had a mean absolute deletion error of {summary['Mean absolute error (bp)']:.4f} bp "
+    f"across {int(summary['Validated']):,} validated deletions out of {int(summary['Total']):,}. "
+    "We investigate its limitations when influences cancel within blocks and when removing "
+    "observations makes the moment constraints difficult or impossible to satisfy."
+))
+```
+
+## 1. Motivation
+
+This analysis asks how sensitive entropy calibration is to the historical observations used to construct the scenario distribution. In particular, how does changing one observation's weight affect the fitted multipliers and quantities computed from the calibrated probabilities?
+
+Following [Giordano et al. (2019)](https://arxiv.org/abs/1806.00550), the infinitesimal jackknife (IJ) approximates these changes without solving the calibration problem again for each perturbation. Its predictions are compared with recalibration on historical S&P 500 returns.
+
+## 2. Formulating the estimating equation
+
+Let $q\in\mathbb R^n$ denote the original probability distribution, $B\in\mathbb R^{n\times k}$ the scenario feature matrix, $m\in\mathbb R^k$ the target moments and $\lambda\in\mathbb R^k$ the multipliers. We assume $q_i>0$ and $\sum_i q_i=1$. The reduced objective is
+
+$$
+\rho(\lambda)=\log\left(\sum_{i=1}^n q_i\exp(-b_i^\top\lambda)\right)+\lambda^\top m,
+$$
+
+where $b_i^\top$ is the $i$-th row of $B$. The corresponding adjusted probabilities and gradient are
+
+$$
+p_i(\lambda)=\frac{q_i\exp(-b_i^\top\lambda)}{\sum_{j=1}^n q_j\exp(-b_j^\top\lambda)},
+\qquad g(\lambda)=m-B^\top p(\lambda).
+$$
+
+At the fitted solution, $g(\hat\lambda)=0$.
+
+### 2.1 Perturbing observation weights
+
+Introduce observation weights $a\in\mathbb R^n$, with $a_i\geq 0$ and at least one positive weight. Initially $a=\mathbf 1$. These are multiplicative adjustments to the original probabilities, not the adjusted probabilities obtained through calibration:
+
+$$q_i(a)=\frac{a_iq_i}{\sum_j a_jq_j}.$$
+
+Setting $a_i=0$ removes observation $i$. Throughout a perturbation we keep the original probabilities $q$, the features $B$ and the target moments $m$ fixed. Substituting the reweighted original probabilities into the expression for the adjusted probabilities, the common normalization factor cancels:
+
+$$
+Z(\lambda,a)=\sum_i a_iq_i\exp(-b_i^\top\lambda),\qquad
+p_i(\lambda,a)=\frac{a_iq_i\exp(-b_i^\top\lambda)}{Z(\lambda,a)}.
+$$
+
+The existing probability and optimization functions can therefore be used by supplying the logarithm of the reweighted original probabilities:
+
+```python
+@jax.jit
+def reweighted_log_original(log_q, a):
+    log_mass = log_q + jnp.log(a)  # log(0) = -inf, correctly excludes that scenario
+    return log_mass - logsumexp(log_mass)
+```
+
+Working in log space preserves the existing log-sum-exp calculation. A zero observation weight has log mass $-\infty$ and receives zero adjusted probability.
+
+### 2.2 Connection to the weighted estimating equation
+
+The gradient for the reweighted original probabilities is
+
+$$g(\lambda,a)=m-B^\top p(\lambda,a).$$
+
+Multiplying by $Z(\lambda,a)/n$, which is positive, gives an equivalent estimating equation:
+
+$$
+\widetilde g(\lambda,a)=\frac{1}{n}\sum_i a_iq_i\exp(-b_i^\top\lambda)(m-b_i)=0.
+$$
+
+This has the form $n^{-1}\sum_i w_i g_i(\theta)=0$ used by Giordano et al., with $w_i=a_i$, $\theta=\lambda$ and $g_i(\lambda)=q_i\exp(-b_i^\top\lambda)(m-b_i)$.
+
+
+## 3. Computing the multiplier sensitivity
+
+### 3.1 Implicit differentiation
+
+Let $\hat\lambda(a)$ denote the fitted multipliers for observation weights $a$. Differentiating $g(\hat\lambda(a),a)=0$ gives
+
+$$
+\underbrace{\frac{\partial g}{\partial\lambda^\top}}_{H\in\mathbb R^{k\times k}}
+\underbrace{\frac{d\hat\lambda}{da^\top}}_{S\in\mathbb R^{k\times n}}
++\underbrace{\frac{\partial g}{\partial a^\top}}_{C\in\mathbb R^{k\times n}}=0.
+$$
+
+All derivatives below are evaluated at $a=\mathbf1$ and the original fitted multipliers $\hat\lambda$. Assuming $H$ is nonsingular, we obtain
+
+$$\boxed{S=-H^{-1}C.}$$
+
+The $j$-th column of $S$ gives the change in each multiplier per unit change in observation weight $a_j$, locally. This is the multiplier IJ.
+
+### 3.2 Computing $H$ and $C$
+
+The matrix $H$ is the Hessian of $\rho$. Writing $\hat p=p(\hat\lambda,\mathbf1)$ and $\mu=B^\top\hat p$, the Hessian is
+
+$$H=B^\top\operatorname{diag}(\hat p)B-\mu\mu^\top.$$
+
+For the derivative with respect to observation weights, write
+
+$$g(\lambda,a)=m-\frac{U}{Z},\qquad U=\sum_i a_iq_i\exp(-b_i^\top\lambda)b_i.$$
+
+The quotient rule gives
+
+$$
+\frac{\partial g}{\partial a_j}
+=-\frac{Zq_j\exp(-b_j^\top\lambda)b_j-Uq_j\exp(-b_j^\top\lambda)}{Z^2}
+=\frac{q_j\exp(-b_j^\top\lambda)}{Z}(B^\top p-b_j).
+$$
+
+At the baseline, $C_{:,j}=\hat p_j(\mu-b_j)$. At an exact fit $\mu=m$. Defining the centered feature matrix $D=B-\mathbf1\mu^\top$, we can express both derivatives as
+
+$$H=D^\top\operatorname{diag}(\hat p)D,\qquad C=-D^\top\operatorname{diag}(\hat p).$$
+
+In the calibration solver we used the uncentered covariance expression to avoid centering at every iteration. Here the fitted probabilities are fixed, and we need $D$ for both derivatives. We therefore center once at the actual adjusted-probability mean and use broadcasting rather than constructing a diagonal matrix. We factor $H$ once for the subsequent linear solves.
+
+```python
+class IJState(NamedTuple):
+    multipliers: jax.Array
+    adjusted: jax.Array
+    centered: jax.Array
+    factor: jax.Array
+```
+
+```python
+@jax.jit
+def prepare_ij(multipliers, B, p):
+    """Prepare the covariance and its Cholesky factor once, outside Newton."""
+    D = B - B.T @ p
+    H = D.T @ (p[:, None] * D)
+    factor, _ = cho_factor(H, lower=True)
+    return IJState(multipliers, p, D, factor)
+```
+
+### 3.3 Approximating a change in the multipliers
+
+For $\Delta a=a-\mathbf1$, the first-order approximation is
+
+$$\lambda_{\mathrm{IJ}}=\hat\lambda+S\Delta a.$$
+
+Although we could compute all of $S$ by solving $HS=-C$, for a particular perturbation we only need the vector $S\Delta a$. By associativity,
+
+$$H\Delta\lambda=-C\Delta a=D^\top(\hat p\odot\Delta a),$$
+
+where $\odot$ denotes elementwise multiplication. We solve this system directly and recover the approximate probabilities using the reweighted original probabilities and the approximate multipliers.
+
+```python
+@jax.jit
+def ij_predict(state, B, log_q, a):
+    """First-order multiplier update followed by nonlinear probability recovery."""
+    rhs = state.centered.T @ (state.adjusted * (a - 1))
+    lam = state.multipliers + cho_solve((state.factor, True), rhs)
+    return lam, adjusted_probabilities(lam, B, reweighted_log_original(log_q, a))
+```
+
+The right-hand side is a vector of length $k$, rather than a matrix of size $k\times n$. We retain the full sensitivity calculation for checking the derivative or when individual multiplier sensitivities are needed, but it is not required by the historical influence experiment.
+
+```python
+def full_sensitivity(state):
+    """Return the K by N matrix d(lambda)/d(a) at the baseline."""
+    return cho_solve((state.factor, True), state.centered.T * state.adjusted)
+```
+
+
+## 4. Influence on a calibrated quantity
+
+The multiplier sensitivity describes the change in the fitted parameters. To interpret the effect in financial units, consider the daily returns $y\in\mathbb R^n$ of an asset whose expected return is not constrained.
+
+Its calibrated expected return is
+
+$$T(a)=p(\hat\lambda(a),a)^\top y.$$
+
+We define the influence of observation $j$ on this quantity as $I_j=dT/da_j$ at $a=\mathbf1$. Applying the chain rule,
+
+$$
+I_j=\frac{\partial T}{\partial a_j}+
+(\nabla_\lambda T)^\top S_{:,j}.
+$$
+
+Let $\mu_y=\hat p^\top y$ and $c_y=\sum_i\hat p_i(b_i-\mu)(y_i-\mu_y)$. Differentiating the normalized probability expression gives the direct derivative $\partial T/\partial a_j=\hat p_j(y_j-\mu_y)$ and the multiplier derivative $\nabla_\lambda T=-c_y$. Substituting the multiplier sensitivity gives
+
+$$I_j=\hat p_j(y_j-\mu_y)-c_y^\top H^{-1}\hat p_j(b_j-\mu).$$
+
+Since $H$ is symmetric, define $\gamma$ by $H\gamma=c_y$. Then
+
+$$\boxed{I_j=\hat p_je_j},\qquad e_j=y_j-\mu_y-(b_j-\mu)^\top\gamma.$$
+
+Here $e_j$ is the residual from a weighted least-squares regression of $y$ on the features $B$, including an intercept, using the calibrated probabilities as weights. The observation's influence depends on its calibrated probability and on the part of its return that is not explained by the constrained features.
+
+In the implementation we compute $c_y$, solve for $\gamma$ using the existing factorization, and multiply the residuals by the calibrated probabilities.
+
+```python
+@jax.jit
+def influence_scores(state, z):
+    """Return local derivatives of p(a) @ z, WLS residuals and slopes."""
+    p, D = state.adjusted, state.centered
+    centered_z = z - p @ z
+    gamma = cho_solve((state.factor, True), D.T @ (p * centered_z))
+    residual = centered_z - D @ gamma
+    return p * residual, residual, gamma
+```
+
+This yields all $n$ influence scores without constructing $S$ or recalibrating. The scores measure influence on the chosen expected return while all views are held fixed. For an already constrained expected return the influence is zero.
+
+Deleting observation $j$ sets $\Delta a_j=-1$, so the predicted change is $-I_j$. For a set of observations $\mathcal B$, the prediction is $-\sum_{j\in\mathcal B} I_j$. 
+
+## 5. Historical data and influence analysis
+
+### 5.1 Calibration setup
+
+We use 2,510 daily observations across 469 assets, with expected-return constraints on 50 randomly selected assets, uniform original probabilities, seed 42 and a maximum adjustment of 0.1 historical standard deviations. We select the first asset outside the constrained set (AAPL in the supplied panel) as the output. The original feature standardization and target moments remain fixed when observations are removed.
+
+```python
+problem = historical_problem(panel, n=2510, k=50, seed=42, maximum_adjustment=0.1)
+base = fit_baseline(problem)
+```
+
+```{python}
+baseline_summary(base).to_frame()
+```
+
+The baseline fit computes the influence scores once. Those scores are used in the following experiment.
+
+### 5.2 Recalibration after removing an observation
+
+To compare the approximation against the actual change, we need to solve the calibration problem for the reweighted original probabilities. We can start at the original fitted multipliers without changing the solver. Write $\lambda=\lambda_0+\delta$ and pass the shifted log probabilities $\log q(a)-B\lambda_0$ to the existing solver, which starts $\delta$ at zero. The objective in $\delta$ differs from the original objective at $\lambda_0+\delta$ only by a constant.
+
+```python
+def exact_refit(B, log_q, m, a, initial=None, tolerance=TOL):
+    # Warm start WITHOUT changing custom_newton: solve for a multiplier increment.
+    # The shifted log probabilities represent the same dual up to a constant.
+    lp = reweighted_log_original(log_q, a)
+    offset = jnp.zeros(B.shape[1], dtype=B.dtype) if initial is None else initial
+    shift = lp - B @ offset
+    delta, iterations = custom_newton(B, shift, m, tolerance=tolerance, compiled=True)
+    lam = offset + delta
+    p = adjusted_probabilities(lam, B, lp)
+    return lam, p, iterations
+```
+
+The following experiment deletes each date in turn. We use the stored influence score to predict the change in the calibrated expected return, and compare it with the change from a numerical refit.
+
+For each refit, feasibility is first established on the retained observations. A positive feasible probability vector avoids running the linear program; otherwise, the existing LP checks the retained support. The solver attempts Newton first and uses a SciPy root solve if needed. Results are accepted only after checking probability normalization, support and moment residuals.
+
+```python
+def leave_one_out(base, progress=True):
+    """Validate every date against a numerical refit; preserve failure reasons."""
+    problem,state,I,e,_ = base
+    B,q,m = problem[:3]; n=len(q); p=np.asarray(state.adjusted)
+    V,W,h=weighted_design(base)
+    rows=[]
+    for j in range(n):
+        a=np.ones(n); a[j]=0; retained=a>0
+        status=None
+        if 1-h[j]>1e-10:
+            witness=p*(1+p[j]/(1-h[j])*(V@W[:,j])); witness[j]=0
+            err=np.max(np.abs(np.r_[witness.sum()-1,np.asarray(B).T@witness-np.asarray(m)]))
+            if np.all(witness[retained]>0) and err<1e-8:
+                status='positive witness'
+        if status is None:
+            status=support_check(B,q,m,a)[0]
+        row={'date':pd.Timestamp(problem.dates[j]),'scenario':j,'p':p[j],
+             'residual':e[j],'influence':I[j],'weighted leverage':h[j],
+             'IJ deletion bp':-1e4*I[j],'support':status,'status':status}
+        if status in ('positive witness','regular interior'):
+            try:
+                _,pe,it,method,failure=checked_exact(B,q,m,a,state.multipliers)
+                if np.max(np.abs(problem.raw_B.T@np.asarray(pe)-problem.raw_m))>1e-8:
+                    raise RuntimeError('Raw moment error too large')
+                row.update({'exact deletion bp':1e4*(float(pe@problem.z)-float(state.adjusted@problem.z)),
+                            'status':'validated','exact method':method,'Newton failure':failure,'iterations':it})
+            except RuntimeError as exc:
+                row.update({'status':'numerical failure','reason':str(exc)})
+        rows.append(row)
+        if progress and (j+1)%500==0:
+            print(f'LOO checked: {j+1}/{n}',flush=True)
+    return pd.DataFrame(rows)
+```
+
+### 5.3 Comparing predicted and actual influence
+
+We measure signed deletion effects in basis points of daily expected return ($1$ bp $=10^{-4}$). We rank by absolute effect and compare the ten most influential dates according to the IJ with the ten most influential dates according to the refits.
+
+```python
+loo = leave_one_out(base, progress=False)
+summary, top10 = summarize_loo(loo, k=10)
+```
+
+```{python}
+summary.to_frame()
+```
+
+```{python}
+#| echo: false
+validated = int(summary['Validated'])
+fallbacks = int(summary['Newton fallbacks'])
+total = int(summary['Total'])
+if validated == total and fallbacks == 0:
+    print(f"All {total:,} deletions were validated by Newton, without fallbacks.")
+else:
+    print(f"{validated:,}/{total:,} deletions were validated, including {fallbacks} SciPy fallbacks.")
+    failure_columns = ["date", "status", "exact method", "Newton failure", "reason"]
+    display(loo.reindex(columns=failure_columns).loc[
+        (loo.status != "validated") | loo.get("Newton failure", pd.Series(index=loo.index, dtype=object)).notna()
+    ])
+display(Markdown(f"The IJ finds **{int(summary['Top-k recovery'])} of the {int(summary['k'])} most influential dates**, "
+    f"but underestimates the largest effects by about 0.17 bp on average."))
+display(Markdown(f"Recalibrating for all {total:,} deletions took about {loo_seconds:.0f} s; "
+    f"computing every influence score took {influence_ms:.1f} ms."))
+```
+
+```{python}
+plot_loo(loo, problem.output_asset)
+```
+
+```{python}
+annotated_top_dates(loo, top10, problem).round(4)
+```
+
+Three of the exact top-ten dates correspond to Apple earnings reactions: [28 October 2022](https://www.marketscreener.com/news/latest/Wall-Street-surges-to-sharply-higher-close-ahead-of-Fed-week-42126977/) (shares rose 7.6% after results), [31 July 2020](https://za.investing.com/news/us-stocksnasdaq-surges-on-megacap-earnings-but-us-fiscal-uncertainty-nags-2142510) (shares rose 10.5% following results and a stock-split announcement), and [2 November 2018](https://www.investing.com/news/stock-market-news/apple-loses-1-trillion-status-after-soft-holiday-forecast-1671937) (shares fell after weaker holiday sales guidance). The signed residuals and deletion effects are consistent with these events.
+
+This matches the formula $I_j=\hat p_j e_j$: a date matters when it carries substantial calibrated probability and has a return the 50 constrained assets can't explain. The earnings associations provide context for the residuals.
+
+### 5.4 Influence with and without views
+
+Without moment constraints, the fitted distribution is simply the reweighted original distribution $q(a)$. For the same expected return, the derivative is
+
+$$I_j^{(0)}=q_j(y_j-q^\top y).$$
+
+With views, the influence is instead $I_j=\hat p_j e_j$. We compare the signed deletion predictions $-I_j^{(0)}$ and $-I_j$ across the same dates. Setting the multipliers to zero while retaining the 50 features would still impose constraints on perturbations, so it would not represent the no-view problem.
+
+The two predictions are calculated as follows:
+
+```python
+q, y = map(np.asarray, (base.problem.q, base.problem.z))
+original = -1e4 * q * (y - q @ y)
+adjusted = -1e4 * base.influence
+```
+
+```{python}
+comparison = original_influence_comparison(base, k=10)
+comparison.to_frame()
+```
+
+```{python}
+#| echo: false
+display(Markdown(f"With views, only {int(comparison['Top-k overlap'])} of the {int(comparison['k'])} top dates are the same as without them. "
+    f"Average influence falls slightly, but the largest influence more than doubles "
+    f"({comparison['Maximum absolute original (bp)']:.2f} → {comparison['Maximum absolute adjusted (bp)']:.2f} bp)."))
+```
+
+The comparison captures both the probability adjustment and the requirement to preserve the moments. Most of the influence comes from a few earnings days.
+
+## 6. Limitations of the approximation
+
+### 6.1 Removing a period of observations
+
+For a block of dates $\mathcal B$, we compare the signed deletion prediction $-\sum_{j\in\mathcal B} I_j$ with the gross absolute influence $\sum_{j\in\mathcal B}|I_j|$. The two quantities can differ when observations have opposing influences.
+
+The block experiment calculates rolling sums of the original scores and checks four selected windows by recalibration:
+
+```python
+net=-1e4*np.convolve(I,np.ones(length),mode='valid')
+gross=1e4*np.convolve(np.abs(I),np.ones(length),mode='valid')
+```
+
+```{python}
+scan, blocks = block_experiment(base, length=20)
+plot_blocks(scan, blocks, problem.output_asset)
+blocks
+```
+
+```{python}
+#| echo: false
+march = blocks.loc[blocks.window.eq('March 2020')].iloc[0]
+display(Markdown(f"{100*march['cancellation']:.0f}% of the absolute local influence cancelled "
+    f"in the March 2020 window. The IJ predicted {march['net deletion bp']:+.3f} bp, compared with "
+    f"{march.get('exact deletion bp', float('nan')):+.3f} bp from the refit. "
+    "Opposing influences can make the first-order sum small even when individual effects are large."))
+```
+
+### 6.2 Removing observations when the targets are difficult to satisfy
+
+We use five historical features and progressively move the target vector towards the edge of the attainable moment region. At each target we fit a baseline, then hold that target fixed and remove either the highest-probability date or a selected block. We check feasibility on the retained support before attempting recalibration.
+
+The stress experiment computes the maximum distance along the chosen direction using a linear program. We compare the deletion effects and monitor concentration through the effective number of scenarios, $1/\sum_i p_i^2$ (inverse Simpson) and $\exp(-\sum_i p_i\log p_i)$ (entropy-based).
+
+```python
+def support_check(B,q,m,a,margin_tol=1e-8):
+    """Use the original LP on the retained support; check rank separately."""
+    B,q,m = map(np.asarray,(B,q,m))
+    a = np.asarray(checked_weights(a,len(q)))
+    active = a > 0
+    X, reweighted = B[active], q[active]*a[active]
+    reweighted /= reweighted.sum()
+    margin = check_feasibility(X,reweighted,m)
+    if margin is None:
+        return 'infeasible', None
+    if margin <= margin_tol:
+        return 'boundary or near-boundary', margin
+    if np.linalg.matrix_rank(np.column_stack([np.ones(len(X)),X])) < B.shape[1]+1:
+        return 'rank deficient', margin
+    return 'regular interior', margin
+```
+
+```{python}
+stress = stress_experiment(panel, base, scan, length=20)
+plot_stress(stress)
+largest_mass_table(stress).round(3)
+```
+
+
+
+## 7. Conclusions
+
+The calibration gradient is a weighted estimating equation, and implicit differentiation gives the multiplier derivative and observation-level influences on a calibrated expected return. Historical comparisons show how well the local derivative approximates complete deletions here. They also expose limits: cancellation within blocks, large finite-deletion errors (including sign reversal), and loss of feasibility after observations are removed. The no-view comparison shows how moment constraints change the definition and ranking of influence.
+
+The next questions are whether this is the influence quantity of interest for QRAFT and whether these comparisons extend to portfolio risk with fixed holdings.

@@ -168,20 +168,3 @@ print(f"Maximum moment residual (valid configurations): {valid_hardware['Moment 
 print(f"Maximum normalization error (valid configurations): {valid_hardware['Normalization error'].max():.2e}")
 ```
 
-<!-- Evidence notes for your interpretation:
-- All 12 configurations valid; largest moment residual 3.74e-8, largest normalization error 2.04e-7.
-- Same-precision CPU/GPU posterior L1: FP32 2.74e-7, 7.68e-7, 2.14e-6; FP64 2.88e-16, 2.31e-15, 4.99e-15.
-- These are differences between numerical solutions, not errors relative to an exact solution. The 1e-6 tolerance applies to moment and normalization residuals, not posterior L1 distance. No downstream financial equivalence or strict-tolerance GPU performance established.
--->
-
-## 11.4 Discussion
-
-*Discussion notes for revision before submission (SCF job 5273755):*
-
-- **Dimension:** Hardware speedup, defined above as CPU time divided by GPU time, increases from 0.19 to 4.28 for float32 and from 0.73 to 11.69 for float64. The CPU wins at $k=50$; both GPU precisions win at $k=469$. At $k=200$, the float32 median difference is small relative to the CPU IQR (32.07 ms).
-- **Iteration cost:** GPU float64 total time decreases from 58.88 to 40.81 ms between $k=200$ and $469$, alongside a reduction from nine to six iterations. Approximate time per iteration increases from 6.54 to 6.80 ms (CPU: 17.36 to 79.51 ms). Relate this to the $O(nk^2)$ Hessian evaluation, $O(k^3)$ Cholesky factorization and Python-controlled synchronization. Parallelism and overhead are plausible mechanisms, not measured causes.
-- **Precision:** CPU float32 speedups rise from 1.46 to 2.90, whereas GPU ratios at $k=200$ and $469$ are 0.98 and 1.06. At $k=469$, GPU times are 38.46 ms (float32) and 40.81 ms (float64); the difference is small relative to their IQRs. The larger float64 hardware speedup does not imply that float64 arithmetic is faster. Consider whether GPU float64 is the preferable large-problem configuration given its near-identical runtime and numerical agreement.
-- **Accuracy:** All 12 configurations pass at $10^{-6}$. Maximum moment and normalization residuals are $3.74\times10^{-8}$ and $2.04\times10^{-7}$, respectively. Same-precision CPU/GPU posterior $\ell_1$ distances range from $2.88\times10^{-16}$ to $4.99\times10^{-15}$ in float64, compared with $2.74\times10^{-7}$ to $2.14\times10^{-6}$ in float32. These comparisons do not establish exact optimality, downstream financial equivalence or GPU performance at the stricter tolerance.
-- **Limitations:** One CPU/GPU pair, four allocated CPU resources (not a verified JAX thread count), fixed $n$, three $k$ values, five repetitions and descriptive IQRs. The target adjustment and optimization difficulty vary with $k$. Warm solves exclude compilation and transfers; no kernel-level profiling or end-to-end latency assessment. The earlier local CPU timings are not a controlled comparison with SCF.
-
-
