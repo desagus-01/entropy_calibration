@@ -1,7 +1,7 @@
 """Optimization algorithms for entropy calibration."""
 
 from collections.abc import Callable
-from typing import Literal, TypeAlias
+from typing import Literal, NamedTuple, TypeAlias
 
 import jax.numpy as jnp
 import numpy as np
@@ -75,15 +75,28 @@ def backtracking(
     raise RuntimeError("Backtracking failed")
 
 
-def custom_newton(
+class NewtonFit(NamedTuple):
+    """Converged multipliers and the evaluation already computed at that iterate."""
+
+    multipliers: Array
+    iterations: int
+    objective: Array
+    gradient: Array
+    hessian: Array
+    log_weights: Array
+
+
+def custom_newton_fit(
     features: ArrayLike,
     log_prior: ArrayLike,
     targets: ArrayLike,
     tolerance: float = 1e-8,
     maximum_iterations: int = 100,
     compiled: bool = False,
-) -> tuple[Array, int]:
-    """Solve the reduced dual with analytical Newton steps and backtracking."""
+    *,
+    initial_multipliers: ArrayLike | None = None,
+) -> NewtonFit:
+    """Solve the reduced dual and retain the evaluation at the converged iterate."""
     evaluation_function: Evaluation = (
         compiled_analytical_evaluation if compiled else analytical_evaluation
     )
@@ -94,7 +107,14 @@ def custom_newton(
     features_array = jnp.asarray(features)
     log_prior_array = jnp.asarray(log_prior)
     targets_array = jnp.asarray(targets)
-    multipliers = jnp.zeros(features_array.shape[1], dtype=features_array.dtype)
+    if initial_multipliers is None:
+        multipliers = jnp.zeros(features_array.shape[1], dtype=features_array.dtype)
+    else:
+        multipliers = jnp.asarray(initial_multipliers, dtype=features_array.dtype)
+        if multipliers.shape != (features_array.shape[1],):
+            raise ValueError("Initial multiplier shape does not match feature count")
+        if not jnp.all(jnp.isfinite(multipliers)):
+            raise ValueError("Initial multipliers must be finite")
 
     for iteration in range(maximum_iterations + 1):
         objective, gradient, hessian, log_weights = evaluation_function(
@@ -104,7 +124,7 @@ def custom_newton(
             raise RuntimeError("Nonfinite objective or gradient")
         residual = jnp.max(jnp.abs(gradient))
         if residual <= tolerance:
-            return multipliers, iteration
+            return NewtonFit(multipliers, iteration, objective, gradient, hessian, log_weights)
         if iteration == maximum_iterations:
             break
         direction = direction_function(hessian, gradient)
@@ -117,6 +137,21 @@ def custom_newton(
             raise RuntimeError("Numerical stagnation")
         multipliers = candidate_multipliers
     raise RuntimeError("Maximum iterations reached")
+
+
+def custom_newton(
+    features: ArrayLike,
+    log_prior: ArrayLike,
+    targets: ArrayLike,
+    tolerance: float = 1e-8,
+    maximum_iterations: int = 100,
+    compiled: bool = False,
+) -> tuple[Array, int]:
+    """Backward-compatible entry point: return multipliers and iteration count."""
+    fit = custom_newton_fit(
+        features, log_prior, targets, tolerance, maximum_iterations, compiled
+    )
+    return fit.multipliers, fit.iterations
 
 
 def scipy_solver(
