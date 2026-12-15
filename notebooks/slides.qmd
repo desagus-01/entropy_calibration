@@ -268,35 +268,6 @@ Requires positive definite $H$.
 0:15. Solve instead of forming an inverse. Strictly positive probabilities and full column rank of [1,B] give SPD in exact arithmetic. Finite precision can still cause factorization failure.
 :::
 
-## Avoiding Redundant Computation — Cached Backtracking {.part-ii}
-
-$$\log q-B(\lambda+td)=z-t(Bd)$$
-
-**`solvers.py` — `backtracking()` (excerpts)**
-
-```python
-projected_direction = features_array @ direction_array
-current_linear_term = multipliers_array @ targets_array
-directional_linear_term = direction_array @ targets_array
-```
-
-**`dual.py` — `candidate_dual_objective()` (excerpt)**
-
-```python
-step = jnp.asarray(step_size)
-return (
-    logsumexp(jnp.asarray(log_weights) - step * jnp.asarray(projected_direction))
-    + jnp.asarray(current_linear_term)
-    + step * jnp.asarray(directional_linear_term)
-)
-```
-
-$r$ candidate evaluations: $O(rnk)\rightarrow O(nk+rn)$.
-
-::: {.notes}
-0:20. The projection and linear terms are outside the trial loop. The omitted trial loop evaluates the candidate and checks Armijo sufficient decrease, returning the step or shrinking it. The candidate function receives the cached terms. The complexity refers only to candidate evaluations.
-:::
-
 ## Optimization Algorithms: Curvature, Cost and Step Selection
 
 | Method | Curvature | Step selection | Leading cost* |
