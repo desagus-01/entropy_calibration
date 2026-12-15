@@ -1,5 +1,4 @@
 ---
-title: "Entropy Calibration"
 format:
   revealjs:
     theme: simple
@@ -31,15 +30,11 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path("..", "src").resolve()))
 from slide_support import (plot_normalization, hessian_memory_demo,
-    empirical_takeaways, plot_validation,
+    plot_validation,
     plot_derivatives_jit, plot_standardization, plot_scaling, plot_precision, plot_hardware)
 ```
 
 ## Part I — Mathematical Reformulation
-
-::: {.lead}
-**Can we formulate a better optimization problem?**
-:::
 
 - Motivation: entropy calibration in QRAFT
 - Primal → full dual → reduced dual
@@ -158,10 +153,6 @@ _ = plot_normalization()
 
 ## Part II — Structure-Aware Computation
 
-::: {.lead}
-**How can we exploit the mathematical structure in our implementation?**
-:::
-
 1. Stable normalization
 2. Covariance without a dense diagonal
 3. Newton direction from a structured linear system
@@ -170,10 +161,6 @@ _ = plot_normalization()
 
 $$z=\log q-B\lambda,\qquad p_i=\frac{e^{z_i}}{\sum_j e^{z_j}}$$
 
-**Problem:** intermediate exponentials can overflow (or all underflow).
-
-**Possible result:** `NaN` even when the correct probabilities are representable.
-
 ::: {.notes}
 0:10. The final probability may be representable even if direct exponentiation is not. NaN is a possible failure, not inevitable.
 :::
@@ -181,8 +168,6 @@ $$z=\log q-B\lambda,\qquad p_i=\frac{e^{z_i}}{\sum_j e^{z_j}}$$
 ## Log-Sum-Exp: Stable Equivalent {.part-ii}
 
 $$c=\max_j z_j,\qquad \ell=c+\log\sum_j e^{z_j-c},\qquad p_i=e^{z_i-\ell}$$
-
-**`dual.py` — `log_normalizer()` and `posterior_probabilities()`**
 
 ```python
 from jax.scipy.special import logsumexp
@@ -203,8 +188,6 @@ return jnp.exp(log_weights - log_partition)
 $$H=B^\top\operatorname{diag}(p)B-\mu\mu^\top
 =D^\top\operatorname{diag}(p)D,\qquad D=B-\mathbf1\mu^\top$$
 
-**`dual.py` — `analytical_hessian()` (excerpt)**
-
 ```python
 features_array = jnp.asarray(features)
 adjusted = posterior_probabilities(multipliers, features_array, log_prior)
@@ -213,15 +196,11 @@ centered = centered_features(features_array, weighted_mean)
 return weighted_covariance(centered, adjusted)
 ```
 
-**`weighted_covariance()` (excerpt)**
-
 ```python
 centered_array = jnp.asarray(centered)
 adjusted_array = jnp.asarray(adjusted)
 return centered_array.T @ (adjusted_array[:, None] * centered_array)
 ```
-
-**Center first, scale rows by broadcasting instead of allocating an $n\times n$ diagonal.**
 
 ::: {.notes}
 0:20. The implementation centers features before forming the covariance, avoiding the subtraction of two potentially similar matrices. Broadcasting scales each row of the centered matrix by its probability. `adjusted` is p.
@@ -234,11 +213,7 @@ return centered_array.T @ (adjusted_array[:, None] * centered_array)
 _ = hessian_memory_demo()
 ```
 
-**Diagonal storage (float64):** $8n^2\rightarrow 8n$ bytes.
-
 $$O(n^2k+nk^2)\longrightarrow O(nk^2)$$
-
-Theoretical dense-operation comparison
 
 ::: {.notes}
 0:10. At n=2510, dense diagonal storage is about 50.4 MB versus 20.1 KB for the probability vector. JAX may optimize dense expressions; the operation counts describe literal dense computation.
@@ -250,18 +225,12 @@ $$d=-H^{-1}g\quad\longrightarrow\quad Hd=-g$$
 
 $$H=LL^\top,\qquad Ly=-g,\qquad L^\top d=y$$
 
-**`dual.py` — `newton_direction()` (excerpt)**
-
 ```python
 from jax.scipy.linalg import cho_factor, cho_solve
 
 factorization = cho_factor(jnp.asarray(hessian), lower=True)
 return cho_solve(factorization, -jnp.asarray(gradient))
 ```
-
-**Cholesky:** $k^3/3$ vs. LU: $2k^3/3$ leading factorization flops.
-
-Requires positive definite $H$.
 
 ::: {.notes}
 0:15. Solve instead of forming an inverse. Strictly positive probabilities and full column rank of [1,B] give SPD in exact arithmetic. Finite precision can still cause factorization failure.
@@ -275,8 +244,6 @@ Requires positive definite $H$.
 | SciPy trust-exact | Analytical / AD Hessian | Trust region | $O(nk^2+k^3)$ |
 | SciPy BFGS | Approximate inverse Hessian | Line search | $O(nk+k^2)$ |
 
-**`dual.py` — JAX differentiation and compilation (excerpts)**
-
 ```python
 automatic_hessian: Hessian4Function = jax.hessian(dual_objective, argnums=0)
 automatic_objective_gradient: Callable[..., tuple[Array, Array]] = jax.value_and_grad(
@@ -285,8 +252,6 @@ automatic_objective_gradient: Callable[..., tuple[Array, Array]] = jax.value_and
 compiled_analytical_evaluation: Evaluation = jax.jit(analytical_evaluation)
 compiled_newton_direction: Callable[[Array, Array], Array] = jax.jit(newton_direction)
 ```
-
-*Per iteration, excluding extra step evaluations; exact-Hessian costs assume structured analytical computation.
 
 ::: {.notes}
 0:20. Custom Newton uses analytical derivatives; SciPy methods support AD or analytical derivatives. JIT compiles numerical kernels, not the Python/SciPy optimization loop. The comparisons test whether curvature information is worth its cost.
@@ -310,29 +275,20 @@ This validates the reduced-dual implementation against an independent primal sol
 
 ## Scalability: Algorithm Rankings Change with Dimension
 
-**Question:** how do recorded runtimes change with $n$ and $k$?
-
 ```{python}
 #| label: fig-scaling
 _ = plot_scaling()
 ```
 
-- Left: vary $n$ at fixed $k=50$; right: vary $k$ at fixed $n=2510$.
-- **Iterations at $k=469$:** Newton **7** · trust-exact (analytical / AD) **7** each · BFGS (AD) **122**.
-- CVXPY includes construction, canonicalization and solving; JAX excludes initial compilation. Gaps denote unsuccessful runs.
-
 ```{python}
 #| label: takeaway-scaling
-empirical_takeaways("scaling")
 ```
 
 ::: {.notes}
-At k=469, Newton and both trust-exact configurations take 7 iterations; BFGS (AD) takes 122. These counts are recorded in the original scalability chart hover data. Newton and trust-exact have equal iteration counts at this dimension, so Newton’s 5.29× runtime advantage over analytical trust-exact is not explained by fewer iterations. Iteration costs differ across methods; counts are not a substitute for runtime. Explain timing boundaries: CVXPY includes fresh problem construction, whereas JAX timings exclude compilation.
+At k=469, Newton and both trust-exact configurations take 7 iterations; BFGS (AD) takes 122. Newton and trust-exact have equal iteration counts at this dimension, so Newton’s runtime advantage over analytical trust-exact is not explained by fewer iterations. Iteration costs differ across methods; counts are not a substitute for runtime. Explain timing boundaries: CVXPY includes fresh problem construction, whereas JAX timings exclude compilation.
 :::
 
 ## Numerical Precision
-
-**At $10^{-8}$ float32 does not validate at any tested dimension; float64 passes all three. At $10^{-6}$ both pass all tested dimensions.**
 
 ```{python}
 #| label: fig-precision
@@ -347,10 +303,8 @@ _ = plot_precision()
 
 ```{python}
 #| label: verify-precision-records
-empirical_takeaways("validation")
 ```
 
-Internal convergence is not a correctness certificate: independent validation checks normalization and moments in original feature units using float64. Machine precision and conditioning inform interpretation but provide no definitive error bound. Unsuccessful runs are not performance wins.
 
 ::: {.notes}
 0:25. The main finding is failed independent float32 validation at strict tolerance, not its runtime.
@@ -358,20 +312,16 @@ Internal convergence is not a correctness certificate: independent validation ch
 
 ## Hardware Acceleration
 
-**CPU wins at $k=50$; GPU benefit grows with dimension. At $k=469$, float64 GPU is 11.69× faster.**
-
 ```{python}
 #| label: fig-hardware
 _ = plot_hardware()
 ```
 
-- Recorded SCF comparison: AMD EPYC 7643 vs NVIDIA A100 80GB
 - GPU float32 and float64 totals are relatively similar at the largest dimension. The right panel is runtime per iteration, distinct from total runtime.
 - Tested hardware: AMD EPYC 7643 / NVIDIA A100 80GB; software environment and tolerance specific. Transfers/compilation excluded; no mechanism claimed without profiling.
 
 ```{python}
 #| label: takeaway-hardware
-empirical_takeaways("hardware")
 ```
 
 ::: {.notes}
@@ -386,15 +336,11 @@ $$\text{reformulate}\;\longrightarrow\;\text{exploit covariance structure}\;\lon
 - Log-sum-exp, row scaling, Cholesky and cached projections follow from that structure.
 - Algorithm rankings change with problem size; precision and hardware choices depend on the required accuracy and scale.
 
-**Future research:** warm solves, broader hardware studies, and sensitivity analysis through the fitted estimating equation.
-
 ::: {.notes}
 0:30. Close with the narrative: normalization exposes structure; structure informs implementation; measured gains depend on configuration and accuracy.
 :::
 
 ## Backup — Analytical vs. Automatic Differentiation and JIT
-
-**Raw trust-exact, settings held constant:** analytical is **5.60× faster without JIT** (167.91 vs 29.98 ms), but **1.37× with JIT** (9.72 vs 7.08 ms). Compiled raw-feature BFGS slightly favors AD (74.15 vs 82.43 ms).
 
 ```{python}
 #| label: fig-derivatives-jit
@@ -403,18 +349,13 @@ _ = plot_derivatives_jit()
 
 ```{python}
 #| label: takeaway-derivatives
-empirical_takeaways("derivatives")
 ```
-
-Comparisons hold algorithm, preprocessing and other settings constant.
 
 ::: {.notes}
 0:30. Compare like-for-like pairs and stress that compilation changes the relative result.
 :::
 
 ## Backup — Conditioning and Optimization Performance
-
-**Standardization cuts compiled BFGS from 381 to 23 iterations and runtime by 15.0×.**
 
 $$\widetilde B=(B-\mathbf1a^\top)S^{-1},\qquad \widetilde m=S^{-1}(m-a)$$
 
@@ -425,7 +366,6 @@ _ = plot_standardization()
 
 ```{python}
 #| label: takeaway-standardization
-empirical_takeaways("standardization")
 ```
 
 - The affine transformation preserves feasible calibrated distributions and the calibrated solution while changing optimization geometry. Initial condition number: 207.1 → 97.1.

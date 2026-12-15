@@ -2,6 +2,7 @@
 .reveal h1, .reveal h2, .reveal h3 { font-family: 'Arial', sans-serif; font-weight: 700; text-transform: none; color: #172D42; letter-spacing: -0.02em; }
 .reveal h1 { font-size: 1.85em; }
 .reveal h2 { font-size: 1.35em; border-bottom: 3px solid #00897B; padding-bottom: .14em; margin-bottom: .28em; }
+.reveal h2 { display: none; }
 .reveal p { line-height: 1.18; margin: .3em 0; }
 .reveal ul { line-height: 1.18; margin: .18em 0 .32em 1.05em; }
 .reveal li { margin-bottom: .12em; }
