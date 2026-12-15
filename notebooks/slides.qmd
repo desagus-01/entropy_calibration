@@ -169,63 +169,69 @@ _ = plot_normalization()
 
 ## Numerical Stability — Log-Sum-Exp {.part-ii}
 
-**1 · Original expression**
+$$z=\log q-B\lambda,\qquad p_i=\frac{e^{z_i}}{\sum_j e^{z_j}}$$
 
-$$p_i=\frac{\exp(z_i)}{\sum_j\exp(z_j)},\qquad z=\log q-B\lambda$$
+**Problem:** intermediate exponentials can overflow (or all underflow).
 
-**2 · Computational limitation**
-
-A common shift leaves $p$ unchanged, but intermediate $\exp(z_i)$ can overflow. Then the ratio becomes `NaN` even when the final probabilities are representable.
+**Possible result:** `NaN` even when the correct probabilities are representable.
 
 ::: {.notes}
-0:25 across the two log-sum-exp slides. Explain why intermediate exponentials can overflow, then advance directly to the stable formulation.
+0:10. The final probability may be representable even if direct exponentiation is not. NaN is a possible failure, not inevitable.
 :::
 
 ## Log-Sum-Exp: Stable Equivalent {.part-ii}
 
-**3 · Equivalent formulation** — a common shift changes neither the normalized calibrated probabilities nor the reduced objective:
+$$c=\max_j z_j,\qquad \ell=c+\log\sum_j e^{z_j-c},\qquad p_i=e^{z_i-\ell}$$
 
-$$c=\max_j z_j,\qquad \ell=c+\log\sum_j\exp(z_j-c),\qquad p_i=\exp(z_i-\ell)$$
-
-**4 · Actual implementation — `dual.py`**
+**`dual.py` — `log_normalizer()` and `posterior_probabilities()`**
 
 ```python
-log_weights, log_partition = log_normalizer(multipliers, features, log_reference)
-calibrated = jnp.exp(log_weights - log_partition)
+from jax.scipy.special import logsumexp
+
+log_weights = jnp.asarray(log_prior) - jnp.asarray(features) @ jnp.asarray(
+    multipliers
+)
+return log_weights, logsumexp(log_weights)
 ```
 
-`log_reference` contains the log reference probabilities; `calibrated` contains the probabilities after calibration.
+```python
+log_weights, log_partition = log_normalizer(multipliers, features, log_prior)
+return jnp.exp(log_weights - log_partition)
+```
 
-Subtracting the maximum before exponentiation prevents overflow in the shifted exponentials while preserving the normalized probabilities.
+**Same probabilities and log-normalizer; stable exponentiation.**
+
+::: {.notes}
+0:15. JAX logsumexp computes the stable normalizer; subtract it before exponentiation. The maximum is restored in the log-normalizer. These are two separate function-body excerpts, not one standalone script.
+:::
 
 ## Computational Efficiency — Hessian Construction {.part-ii}
 
-**1 · Covariance expression**
+$$H=B^\top\operatorname{diag}(p)B-\mu\mu^\top
+=D^\top\operatorname{diag}(p)D,\qquad D=B-\mathbf1\mu^\top$$
 
-$$H=B^\top\operatorname{diag}(p)B-\mu\mu^\top$$
-
-**2 · Computational limitation**
-
-Explicitly materializing $\operatorname{diag}(p)\in\mathbb R^{n\times n}$ stores mostly zeros and performs unnecessary matrix work.
-
-::: {.fragment}
-**3 · Equivalent formulation**
-
-$$\operatorname{diag}(p)B\equiv p[:,\text{None}]\odot B$$
-
-Each row of $B$ is scaled by its corresponding probability.
-:::
-
-::: {.fragment}
-**4 · Implementation — `dual.py`**
+**`dual.py` — `analytical_hessian()` (excerpt)**
 
 ```python
-log_weights, log_partition = log_normalizer(multipliers, features, log_reference)
-calibrated = jnp.exp(log_weights - log_partition)
-weighted_mean = features.T @ calibrated
-centered = features - weighted_mean
-hessian = centered.T @ (calibrated[:, None] * centered)
+features_array = jnp.asarray(features)
+adjusted = posterior_probabilities(multipliers, features_array, log_prior)
+weighted_mean = features_array.T @ adjusted
+centered = centered_features(features_array, weighted_mean)
+return weighted_covariance(centered, adjusted)
 ```
+
+**`weighted_covariance()` (excerpt)**
+
+```python
+centered_array = jnp.asarray(centered)
+adjusted_array = jnp.asarray(adjusted)
+return centered_array.T @ (adjusted_array[:, None] * centered_array)
+```
+
+**Center first; scale rows by broadcasting instead of allocating an $n\times n$ diagonal.**
+
+::: {.notes}
+0:20. The implementation centers features before forming the covariance, avoiding the subtraction of two potentially similar matrices. Broadcasting scales each row of the centered matrix by its probability. `adjusted` is p.
 :::
 
 ## Hessian Construction: Structure, Memory and Cost
@@ -235,142 +241,114 @@ hessian = centered.T @ (calibrated[:, None] * centered)
 _ = hessian_memory_demo()
 ```
 
-- Default: $n=2{,}510$
-- Dense float64 diagonal: $8n^2$ bytes
-- Probability vector: $8n$ bytes
-- This is the diagonal representation alone—not total algorithm memory.
+**Diagonal storage (float64):** $8n^2\rightarrow 8n$ bytes.
 
-::: {.fragment}
-Conventional dense-operation counts:
+$$O(n^2k+nk^2)\longrightarrow O(nk^2)$$
 
-$$\text{dense diagonal: }O(n^2k+nk^2)\qquad\longrightarrow\qquad
-\text{row scaling: }O(nk^2).$$
-
-These are theoretical comparisons, not independently measured speedups.
-:::
+Theoretical dense-operation comparison; not total solver memory or measured speedup.
 
 ::: {.notes}
-0:35 across Hessian slides. Diagonal storage is $O(n^2)$, not total algorithm storage. The uncentered covariance expression may lose precision through finite-precision cancellation.
+0:10. At n=2510, dense diagonal storage is about 50.4 MB versus 20.1 KB for the probability vector. JAX may optimize dense expressions; the operation counts describe literal dense computation.
 :::
 
 ## Efficient Linear Algebra — Newton Direction {.part-ii}
 
-**1 · Original formulation**
+$$d=-H^{-1}g\quad\longrightarrow\quad Hd=-g$$
 
-$$d=-H^{-1}g$$
+$$H=LL^\top,\qquad Ly=-g,\qquad L^\top d=y$$
 
-**2 · Computational limitation**
-
-- Forming $H^{-1}$ does extra work and can amplify numerical error.
-- A generic factorization ignores that $H$ is a covariance matrix and is symmetric positive definite.
-
-::: {.fragment}
-**3 · Equivalent formulation**
-
-$$Hd=-g,\qquad H=LL^\top,\qquad Ly=-g,\qquad L^\top d=y.$$
-
-Cholesky uses the SPD structure.
-With strictly positive calibrated probabilities and full column rank of $[\mathbf1,B]$, the covariance Hessian is mathematically SPD. Finite-precision factorization can still fail.
-:::
-
-::: {.fragment}
-**4 · Implementation — `dual.py`**
+**`dual.py` — `newton_direction()` (excerpt)**
 
 ```python
-factorization = cho_factor(hessian, lower=True)
-direction = cho_solve(factorization, -gradient)
+from jax.scipy.linalg import cho_factor, cho_solve
+
+factorization = cho_factor(jnp.asarray(hessian), lower=True)
+return cho_solve(factorization, -jnp.asarray(gradient))
 ```
 
-General LU: approximately $2k^3/3$ flops · Cholesky: approximately $k^3/3$ flops. Both are cubic; Cholesky exploits structure.
-:::
+**Cholesky:** $k^3/3$ vs. LU: $2k^3/3$ leading factorization flops.
+
+Requires positive definite $H$.
 
 ::: {.notes}
-0:20. Connect the covariance Hessian and rank condition to Cholesky, while noting finite-precision limitations.
+0:15. Solve instead of forming an inverse. Strictly positive probabilities and full column rank of [1,B] give SPD in exact arithmetic. Finite precision can still cause factorization failure.
 :::
 
 ## Avoiding Redundant Computation — Shared Intermediates {.part-ii}
 
-**1 · Natural computation:** evaluate $\rho$, $g$ and $H$ separately.
-
-**2 · Limitation:** each evaluation can repeat $B\lambda$, normalization and weighted moments.
-
-::: {.fragment}
-**3 · Implementation — `analytical_evaluation()`**
-
-Compute the log-weights, calibrated probabilities and weighted mean once; reuse them in the objective, gradient and Hessian.
+**`dual.py` — `analytical_evaluation()` (excerpt)**
 
 ```python
-log_weights, log_partition = log_normalizer(multipliers, features, log_reference)
-calibrated = jnp.exp(log_weights - log_partition)
-weighted_mean = features.T @ calibrated
-objective = log_partition + multipliers @ targets
-gradient = targets - weighted_mean
-centered = features - weighted_mean
-hessian = centered.T @ (calibrated[:, None] * centered)
+log_weights, log_partition = log_normalizer(
+    multipliers_array, features_array, log_prior
+)
+adjusted = jnp.exp(log_weights - log_partition)
+weighted_mean = features_array.T @ adjusted
+objective = log_partition + multipliers_array @ targets_array
+gradient = targets_array - weighted_mean
+centered = centered_features(features_array, weighted_mean)
+hessian = weighted_covariance(centered, adjusted)
+return objective, gradient, hessian, log_weights
 ```
-:::
+
+**Compute log-weights, probabilities and weighted mean once per iterate.**
 
 ::: {.notes}
-0:20. Highlight shared $p$ and $\mu$; this reuses intermediates without changing the mathematics.
+0:15. Point to the common log_partition, adjusted, and weighted_mean. The custom Newton loop calls this combined evaluation once per iterate; it returns log_weights for backtracking. Array conversions omitted from the excerpt.
 :::
 
 ## Avoiding Redundant Computation — Cached Backtracking {.part-ii}
 
-**1 · Natural candidate step**
+$$\log q-B(\lambda+td)=z-t(Bd)$$
 
-$$\log(q)-B(\lambda+td)$$
-
-**2 · Limitation:** for a fixed direction $d$, recomputing $B(\lambda+td)$ repeats the same matrix-vector product at every trial step.
-
-::: {.fragment}
-**3 · Equivalent formulation**
-
-$$z-t(Bd)$$
-
-Precompute $Bd$ once.
-:::
-
-::: {.fragment}
-**4 · Implementation — `solvers.py` + `dual.py`**
+**`solvers.py` — `backtracking()` (excerpts)**
 
 ```python
-projected_direction = features @ direction
-current_linear_term = multipliers @ targets
-directional_linear_term = direction @ targets
-for step_size in trial_steps:
-    candidate = candidate_dual_objective(
-        step_size, log_weights, projected_direction,
-        current_linear_term, directional_linear_term
-    )
+projected_direction = features_array @ direction_array
+current_linear_term = multipliers_array @ targets_array
+directional_linear_term = direction_array @ targets_array
 ```
+
+**`dual.py` — `candidate_dual_objective()` (excerpt)**
 
 ```python
-def candidate_dual_objective(t, z, Bd, linear, directional_linear):
-    return logsumexp(z - t * Bd) + linear + t * directional_linear
+step = jnp.asarray(step_size)
+return (
+    logsumexp(jnp.asarray(log_weights) - step * jnp.asarray(projected_direction))
+    + jnp.asarray(current_linear_term)
+    + step * jnp.asarray(directional_linear_term)
+)
 ```
 
-For $r$ candidate evaluations (not a whole Newton iteration):
-$$O(rnk)\;\longrightarrow\;O(nk+rn).$$
-:::
+$r$ candidate evaluations: $O(rnk)\rightarrow O(nk+rn)$.
 
 ::: {.notes}
-0:15. The direction is fixed: one $Bd$ projection, then cheap candidate reductions.
+0:20. The projection and linear terms are outside the trial loop. The omitted trial loop evaluates the candidate and checks Armijo sufficient decrease, returning the step or shrinking it. The candidate function receives the cached terms. The complexity refers only to candidate evaluations.
 :::
 
 ## Optimization Algorithms: Curvature, Cost and Step Selection
 
-| Method | Derivatives / curvature | Step selection | Leading iteration cost* |
+| Method | Curvature | Step selection | Leading cost* |
 |:--|:--|:--|:--|
-| Custom Newton | Analytical gradient + exact Hessian; Cholesky | Armijo backtracking | $O(nk^2+k^3)$ |
-| SciPy trust-exact | Analytical or AD; exact Hessian | Trust region | $O(nk^2+k^3)$ |
-| SciPy BFGS | Analytical or AD; approximate inverse Hessian | Line search | $O(nk+k^2)$ |
+| Custom Newton | Analytical Hessian | Armijo | $O(nk^2+k^3)$ |
+| SciPy trust-exact | Analytical / AD Hessian | Trust region | $O(nk^2+k^3)$ |
+| SciPy BFGS | Approximate inverse Hessian | Line search | $O(nk+k^2)$ |
 
-Exact curvature can reduce iterations but costs more; quasi-Newton avoids explicit Hessians but may require more iterations. The preferred method depends on $n$, $k$ and conditioning.
+**`dual.py` — JAX differentiation and compilation (excerpts)**
 
-*Excludes additional step-selection evaluations. Trust-exact cost assumes the structured analytical Hessian.
+```python
+automatic_hessian: Hessian4Function = jax.hessian(dual_objective, argnums=0)
+automatic_objective_gradient: Callable[..., tuple[Array, Array]] = jax.value_and_grad(
+    dual_objective, argnums=0
+)
+compiled_analytical_evaluation: Evaluation = jax.jit(analytical_evaluation)
+compiled_newton_direction: Callable[[Array, Array], Array] = jax.jit(newton_direction)
+```
+
+*Per iteration, excluding extra step evaluations; exact-Hessian costs assume structured analytical computation.
 
 ::: {.notes}
-0:50 total for this comparison, experimental setup and independent validation. Frame what the measured algorithms trade off; avoid algorithm derivations.
+0:20. Custom Newton uses analytical derivatives; SciPy methods support AD or analytical derivatives. JIT compiles numerical kernels, not the Python/SciPy optimization loop. The comparisons test whether curvature information is worth its cost.
 :::
 
 ## Experimental Design and Validation
@@ -529,3 +507,4 @@ QUARTO_PYTHON=.venv/bin/python quarto render notebooks/slides.qmd
 ```
 
 - The interactive Plotly figures are embedded in the HTML and do not require a live kernel.
+
