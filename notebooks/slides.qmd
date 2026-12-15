@@ -199,12 +199,6 @@ log_weights, log_partition = log_normalizer(multipliers, features, log_prior)
 return jnp.exp(log_weights - log_partition)
 ```
 
-**Same probabilities and log-normalizer; stable exponentiation.**
-
-::: {.notes}
-0:15. JAX logsumexp computes the stable normalizer; subtract it before exponentiation. The maximum is restored in the log-normalizer. These are two separate function-body excerpts, not one standalone script.
-:::
-
 ## Computational Efficiency — Hessian Construction {.part-ii}
 
 $$H=B^\top\operatorname{diag}(p)B-\mu\mu^\top
@@ -228,7 +222,7 @@ adjusted_array = jnp.asarray(adjusted)
 return centered_array.T @ (adjusted_array[:, None] * centered_array)
 ```
 
-**Center first; scale rows by broadcasting instead of allocating an $n\times n$ diagonal.**
+**Center first, scale rows by broadcasting instead of allocating an $n\times n$ diagonal.**
 
 ::: {.notes}
 0:20. The implementation centers features before forming the covariance, avoiding the subtraction of two potentially similar matrices. Broadcasting scales each row of the centered matrix by its probability. `adjusted` is p.
@@ -245,7 +239,7 @@ _ = hessian_memory_demo()
 
 $$O(n^2k+nk^2)\longrightarrow O(nk^2)$$
 
-Theoretical dense-operation comparison; not total solver memory or measured speedup.
+Theoretical dense-operation comparison
 
 ::: {.notes}
 0:10. At n=2510, dense diagonal storage is about 50.4 MB versus 20.1 KB for the probability vector. JAX may optimize dense expressions; the operation counts describe literal dense computation.
@@ -272,29 +266,6 @@ Requires positive definite $H$.
 
 ::: {.notes}
 0:15. Solve instead of forming an inverse. Strictly positive probabilities and full column rank of [1,B] give SPD in exact arithmetic. Finite precision can still cause factorization failure.
-:::
-
-## Avoiding Redundant Computation — Shared Intermediates {.part-ii}
-
-**`dual.py` — `analytical_evaluation()` (excerpt)**
-
-```python
-log_weights, log_partition = log_normalizer(
-    multipliers_array, features_array, log_prior
-)
-adjusted = jnp.exp(log_weights - log_partition)
-weighted_mean = features_array.T @ adjusted
-objective = log_partition + multipliers_array @ targets_array
-gradient = targets_array - weighted_mean
-centered = centered_features(features_array, weighted_mean)
-hessian = weighted_covariance(centered, adjusted)
-return objective, gradient, hessian, log_weights
-```
-
-**Compute log-weights, probabilities and weighted mean once per iterate.**
-
-::: {.notes}
-0:15. Point to the common log_partition, adjusted, and weighted_mean. The custom Newton loop calls this combined evaluation once per iterate; it returns log_weights for backtracking. Array conversions omitted from the excerpt.
 :::
 
 ## Avoiding Redundant Computation — Cached Backtracking {.part-ii}
