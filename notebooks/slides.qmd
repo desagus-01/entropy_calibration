@@ -165,7 +165,6 @@ _ = plot_normalization()
 1. Stable normalization
 2. Covariance without a dense diagonal
 3. Newton direction from a structured linear system
-4. Shared intermediates and cached backtracking
 
 ## Numerical Stability — Log-Sum-Exp {.part-ii}
 
@@ -268,7 +267,7 @@ Requires positive definite $H$.
 0:15. Solve instead of forming an inverse. Strictly positive probabilities and full column rank of [1,B] give SPD in exact arithmetic. Finite precision can still cause factorization failure.
 :::
 
-## Optimization Algorithms: Curvature, Cost and Step Selection
+## Part III — Optimization Algorithms
 
 | Method | Curvature | Step selection | Leading cost* |
 |:--|:--|:--|:--|
@@ -306,50 +305,7 @@ _ = plot_validation()
 ```
 
 ::: {.notes}
-This validates the reduced-dual implementation against an independent primal solve and includes a nonzero-multiplier derivative check.
-:::
-
-## Analytical vs. Automatic Differentiation and JIT
-
-**Raw trust-exact, settings held constant:** analytical is **5.60× faster without JIT** (167.91 vs 29.98 ms), but **1.37× with JIT** (9.72 vs 7.08 ms). Compiled raw-feature BFGS slightly favors AD (74.15 vs 82.43 ms).
-
-```{python}
-#| label: fig-derivatives-jit
-_ = plot_derivatives_jit()
-```
-
-```{python}
-#| label: takeaway-derivatives
-empirical_takeaways("derivatives")
-```
-
-Comparisons hold algorithm, preprocessing and other settings constant.
-
-::: {.notes}
-0:30. Compare like-for-like pairs and stress that compilation changes the relative result.
-:::
-
-## Conditioning and Optimization Performance
-
-**Standardization cuts compiled BFGS from 381 to 23 iterations and runtime by 15.0×.**
-
-$$\widetilde B=(B-\mathbf1a^\top)S^{-1},\qquad \widetilde m=S^{-1}(m-a)$$
-
-```{python}
-#| label: fig-standardization
-_ = plot_standardization()
-```
-
-```{python}
-#| label: takeaway-standardization
-empirical_takeaways("standardization")
-```
-
-- The affine transformation preserves feasible calibrated distributions and the calibrated solution while changing optimization geometry. Initial condition number: 207.1 → 97.1.
-- Exact Newton steps are invariant under invertible affine reparameterization in exact arithmetic with corresponding starts and compatible step selection. BFGS/trust-region methods, finite precision and stopping rules can be sensitive. Condition number alone does not explain runtime.
-
-::: {.notes}
-0:30. Lead with the BFGS iteration/runtime change. Scaling preserves the solution but changes geometry; do not claim condition number alone caused the speedup.
+This validates the reduced-dual implementation against an independent primal solve and includes a nonzero-multiplier derivative check. I also found that standardizing features and targets reduced compiled BFGS from 381 to 23 iterations without changing the calibration problem; the detailed comparison is in the appendix.
 :::
 
 ## Scalability: Algorithm Rankings Change with Dimension
@@ -361,10 +317,9 @@ empirical_takeaways("standardization")
 _ = plot_scaling()
 ```
 
-- Left: vary scenarios at fixed $k=50$
-- Right: vary constraints at fixed $n=2510$
-- Custom Newton is not fastest at smaller dimensions; its relative performance improves as constraint dimension grows.
-- CVXPY includes fresh construction, canonicalization and solving; JAX timings exclude initial compilation. These compare workflows, not isolated algorithms. Gaps denote unsuccessful runs.
+- Left: vary $n$ at fixed $k=50$; right: vary $k$ at fixed $n=2510$.
+- **Iterations at $k=469$:** Newton **7** · trust-exact (analytical / AD) **7** each · BFGS (AD) **122**.
+- CVXPY includes construction, canonicalization and solving; JAX excludes initial compilation. Gaps denote unsuccessful runs.
 
 ```{python}
 #| label: takeaway-scaling
@@ -372,7 +327,7 @@ empirical_takeaways("scaling")
 ```
 
 ::: {.notes}
-0:35. The ranking changes with $k$; explain timing boundaries before comparing CVXPY and compiled JAX workflows.
+At k=469, Newton and both trust-exact configurations take 7 iterations; BFGS (AD) takes 122. These counts are recorded in the original scalability chart hover data. Newton and trust-exact have equal iteration counts at this dimension, so Newton’s 5.29× runtime advantage over analytical trust-exact is not explained by fewer iterations. Iteration costs differ across methods; counts are not a substitute for runtime. Explain timing boundaries: CVXPY includes fresh problem construction, whereas JAX timings exclude compilation.
 :::
 
 ## Numerical Precision
@@ -429,12 +384,55 @@ $$\text{reformulate}\;\longrightarrow\;\text{exploit covariance structure}\;\lon
 
 - Analytical normalization removes a variable and exposes a covariance Hessian.
 - Log-sum-exp, row scaling, Cholesky and cached projections follow from that structure.
-- Recorded evidence supports careful claims about derivatives, conditioning, scaling, precision and hardware.
+- Algorithm rankings change with problem size; precision and hardware choices depend on the required accuracy and scale.
 
 **Future research:** warm solves, broader hardware studies, and sensitivity analysis through the fitted estimating equation.
 
 ::: {.notes}
 0:30. Close with the narrative: normalization exposes structure; structure informs implementation; measured gains depend on configuration and accuracy.
+:::
+
+## Backup — Analytical vs. Automatic Differentiation and JIT
+
+**Raw trust-exact, settings held constant:** analytical is **5.60× faster without JIT** (167.91 vs 29.98 ms), but **1.37× with JIT** (9.72 vs 7.08 ms). Compiled raw-feature BFGS slightly favors AD (74.15 vs 82.43 ms).
+
+```{python}
+#| label: fig-derivatives-jit
+_ = plot_derivatives_jit()
+```
+
+```{python}
+#| label: takeaway-derivatives
+empirical_takeaways("derivatives")
+```
+
+Comparisons hold algorithm, preprocessing and other settings constant.
+
+::: {.notes}
+0:30. Compare like-for-like pairs and stress that compilation changes the relative result.
+:::
+
+## Backup — Conditioning and Optimization Performance
+
+**Standardization cuts compiled BFGS from 381 to 23 iterations and runtime by 15.0×.**
+
+$$\widetilde B=(B-\mathbf1a^\top)S^{-1},\qquad \widetilde m=S^{-1}(m-a)$$
+
+```{python}
+#| label: fig-standardization
+_ = plot_standardization()
+```
+
+```{python}
+#| label: takeaway-standardization
+empirical_takeaways("standardization")
+```
+
+- The affine transformation preserves feasible calibrated distributions and the calibrated solution while changing optimization geometry. Initial condition number: 207.1 → 97.1.
+- Exact Newton steps are invariant under invertible affine reparameterization in exact arithmetic with corresponding starts and compatible step selection. BFGS/trust-region methods, finite precision and stopping rules can be sensitive. Condition number alone does not explain runtime.
+
+::: {.notes}
+0:30. Lead with the BFGS iteration/runtime change. Scaling preserves the solution but changes geometry; do not claim condition number alone caused the speedup.
 :::
 
 ## Backup — Reproducibility
@@ -449,4 +447,5 @@ QUARTO_PYTHON=.venv/bin/python quarto render notebooks/slides.qmd
 ```
 
 - The interactive Plotly figures are embedded in the HTML and do not require a live kernel.
+
 
