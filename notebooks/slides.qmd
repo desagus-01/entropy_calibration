@@ -1,6 +1,5 @@
 ---
-title: "Entropy Calibration in QRAFT"
-subtitle: "From mathematical reformulation to structure-aware computation · STAT 243"
+title: "Entropy Calibration"
 format:
   revealjs:
     theme: simple
