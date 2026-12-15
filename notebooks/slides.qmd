@@ -30,8 +30,8 @@ jupyter: python3
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path("..", "src").resolve()))
-from slide_support import (plot_normalization, stable_demo, hessian_memory_demo,
-    hessian_matrix_demo, dependency_diagram, empirical_takeaways, plot_validation,
+from slide_support import (plot_normalization, hessian_memory_demo,
+    empirical_takeaways, plot_validation,
     plot_derivatives_jit, plot_standardization, plot_scaling, plot_precision, plot_hardware)
 ```
 
@@ -55,9 +55,8 @@ $$
 (B,q)\;\xrightarrow{\text{calibrate to }m}\;(B,p^*)\;\longrightarrow\;\text{weighted sampling}
 $$
 
-- Same scenarios; new probabilities
-- Preserve the prior distribution as closely as possible
-- Match feature moments: $B^\top p=m$
+- Same scenarios; recalibrate their probabilities
+- Stay close to the reference distribution while matching feature moments: $B^\top p=m$
 
 ::: {.notes}
 0:40 total motivation. QRAFT reweights historical scenarios; support is fixed, probabilities change.
@@ -65,7 +64,7 @@ $$
 
 ## From the Primal to the Dual
 
-$n$ scenarios · $k$ features · $B\in\mathbb R^{n\times k}$ · $q_i>0$ · $\sum_iq_i=1$
+$n$ scenarios · $k$ features · $B\in\mathbb R^{n\times k}$ · reference probabilities $q_i>0$ · $\sum_iq_i=1$
 
 $$\min_{p\ge0}\quad D_{\mathrm{KL}}(p\|q)$$
 
@@ -115,7 +114,7 @@ $$\boxed{\min_{\lambda\in\mathbb R^k}\quad \rho(\lambda)=\log Z(\lambda)+\lambda
 Let $b_i$ be the feature vector for scenario $i$, and $\mu=B^\top p$.
 
 ::: {.fragment}
-**1 · Normalized posterior**
+**1 · Calibrated distribution**
 $$p_i(\lambda)=\frac{q_i\exp(-b_i^\top\lambda)}{Z(\lambda)}$$
 :::
 ::: {.fragment}
@@ -128,12 +127,12 @@ $$\boxed{g=\nabla\rho=m-B^\top p=m-\mu}$$
 :::
 
 ::: {.fragment}
-**4 · Differentiate the normalized posterior**
+**4 · Differentiate the normalized calibrated probabilities**
 $$\nabla p_i=-p_i(b_i-\mu)$$
 :::
 
 ::: {.fragment}
-**5 · Hessian: posterior-weighted covariance**
+**5 · Hessian: calibrated-probability-weighted covariance**
 $$\boxed{H=\nabla^2\rho=B^\top\operatorname{diag}(p)B-\mu\mu^\top
 =B^\top[\operatorname{diag}(p)-pp^\top]B=\operatorname{Cov}_p(b)}$$
 :::
@@ -142,7 +141,7 @@ The $-\mu\mu^\top$ correction comes from differentiating normalization.
 
 - **Gradient:** moment discrepancy — a natural convergence diagnostic.
 - **Hessian:** covariance structure — exploitable computationally.
-- Feasibility / positive definiteness / uniqueness are distinct: strict feasibility supplies a positive feasible posterior and, under the relevant regularity, finite optimal multipliers. $H\succeq0$ always; $p_i>0$ plus full column rank of $[\mathbf1,B]$ gives $H\succ0$ and strict convexity (hence a unique reduced-dual minimizer).
+- Feasibility / positive definiteness / uniqueness are distinct: strict feasibility supplies a strictly positive feasible calibrated distribution and, under the relevant regularity, finite optimal multipliers. $H\succeq0$ always; $p_i>0$ plus full column rank of $[\mathbf1,B]$ gives $H\succ0$ and strict convexity (hence a unique reduced-dual minimizer).
 
 ## Interactive Exploration of the Reduced Dual
 
@@ -170,7 +169,7 @@ _ = plot_normalization()
 
 ## Numerical Stability — Log-Sum-Exp {.part-ii}
 
-**1 · Original formulation**
+**1 · Original expression**
 
 $$p_i=\frac{\exp(z_i)}{\sum_j\exp(z_j)},\qquad z=\log q-B\lambda$$
 
@@ -179,45 +178,29 @@ $$p_i=\frac{\exp(z_i)}{\sum_j\exp(z_j)},\qquad z=\log q-B\lambda$$
 A common shift leaves $p$ unchanged, but intermediate $\exp(z_i)$ can overflow. Then the ratio becomes `NaN` even when the final probabilities are representable.
 
 ::: {.notes}
-0:25 across the failure and stable-formulation slides. Move the slider to overflow before explaining the shift-invariant posterior.
+0:25 across the two log-sum-exp slides. Explain why intermediate exponentials can overflow, then advance directly to the stable formulation.
 :::
-
-::: {.notes}
-Show the direct computation first; advance to the next slide to apply large common shifts. Return here for the stable formulation and implementation after demonstrating failure.
-:::
-
-## Log-Sum-Exp: Make the Failure Visible
-
-Start with $[0,1,2]$. Add a common shift from 0 to 1,000.
-
-```{python}
-#| label: fig-stable-demo
-_ = stable_demo()
-```
-
-- Direct panel: shifted log-weights, exponentials and probabilities; at large shifts, overflow produces invalid probabilities.
-- Slider comparison demonstrates the invariant posterior $(0.090,0.245,0.665)$ on the stable side.
-- The slider is client-side Plotly interactivity; no live Python kernel is required.
 
 ## Log-Sum-Exp: Stable Equivalent {.part-ii}
 
-**3 · Equivalent formulation** — a common shift changes neither normalized probabilities nor the objective's posterior:
+**3 · Equivalent formulation** — a common shift changes neither the normalized calibrated probabilities nor the reduced objective:
 
 $$c=\max_j z_j,\qquad \ell=c+\log\sum_j\exp(z_j-c),\qquad p_i=\exp(z_i-\ell)$$
 
 **4 · Actual implementation — `dual.py`**
 
 ```python
-log_weights = log_prior - features @ multipliers
-log_partition = logsumexp(log_weights)
-posterior = jnp.exp(log_weights - log_partition)
+log_weights, log_partition = log_normalizer(multipliers, features, log_reference)
+calibrated = jnp.exp(log_weights - log_partition)
 ```
 
-The interactive stable panel above remains approximately unchanged as the direct calculation overflows.
+`log_reference` contains the log reference probabilities; `calibrated` contains the probabilities after calibration.
+
+Subtracting the maximum before exponentiation prevents overflow in the shifted exponentials while preserving the normalized probabilities.
 
 ## Computational Efficiency — Hessian Construction {.part-ii}
 
-**1 · Original formulation**
+**1 · Covariance expression**
 
 $$H=B^\top\operatorname{diag}(p)B-\mu\mu^\top$$
 
@@ -237,11 +220,11 @@ Each row of $B$ is scaled by its corresponding probability.
 **4 · Implementation — `dual.py`**
 
 ```python
-weighted_features = posterior[:, None] * features
-hessian = (
-    features.T @ weighted_features
-    - jnp.outer(weighted_mean, weighted_mean)
-)
+log_weights, log_partition = log_normalizer(multipliers, features, log_reference)
+calibrated = jnp.exp(log_weights - log_partition)
+weighted_mean = features.T @ calibrated
+centered = features - weighted_mean
+hessian = centered.T @ (calibrated[:, None] * centered)
 ```
 :::
 
@@ -251,15 +234,6 @@ hessian = (
 #| label: fig-hessian-memory
 _ = hessian_memory_demo()
 ```
-
-::: {.fragment}
-Five scenarios × three features: the diagonal matrix computes the same row scaling as a probability column with broadcasting.
-
-```{python}
-#| label: fig-hessian-matrix
-_ = hessian_matrix_demo()
-```
-:::
 
 - Default: $n=2{,}510$
 - Dense float64 diagonal: $8n^2$ bytes
@@ -296,7 +270,7 @@ $$d=-H^{-1}g$$
 $$Hd=-g,\qquad H=LL^\top,\qquad Ly=-g,\qquad L^\top d=y.$$
 
 Cholesky uses the SPD structure.
-With strictly positive posterior weights and full column rank of $[\mathbf1,B]$, the covariance Hessian is mathematically SPD. Finite-precision factorization can still fail.
+With strictly positive calibrated probabilities and full column rank of $[\mathbf1,B]$, the covariance Hessian is mathematically SPD. Finite-precision factorization can still fail.
 :::
 
 ::: {.fragment}
@@ -321,27 +295,18 @@ General LU: approximately $2k^3/3$ flops · Cholesky: approximately $k^3/3$ flop
 **2 · Limitation:** each evaluation can repeat $B\lambda$, normalization and weighted moments.
 
 ::: {.fragment}
-**3 · Shared dependency graph**
+**3 · Implementation — `analytical_evaluation()`**
 
-```{python}
-#| label: fig-dependency
-_ = dependency_diagram()
-```
-:::
-
-::: {.fragment}
-**4 · `analytical_evaluation()` reuses the chain**
+Compute the log-weights, calibrated probabilities and weighted mean once; reuse them in the objective, gradient and Hessian.
 
 ```python
-from jax.scipy.special import logsumexp
-z = log_prior - features @ multipliers
-ell = logsumexp(z)
-posterior = jnp.exp(z - ell)
-weighted_mean = features.T @ posterior
-objective = ell + multipliers @ targets
+log_weights, log_partition = log_normalizer(multipliers, features, log_reference)
+calibrated = jnp.exp(log_weights - log_partition)
+weighted_mean = features.T @ calibrated
+objective = log_partition + multipliers @ targets
 gradient = targets - weighted_mean
-weighted_features = posterior[:, None] * features
-hessian = features.T @ weighted_features - jnp.outer(weighted_mean, weighted_mean)
+centered = features - weighted_mean
+hessian = centered.T @ (calibrated[:, None] * centered)
 ```
 :::
 
@@ -413,7 +378,7 @@ Exact curvature can reduce iterations but costs more; quasi-Newton avoids explic
 - 2,510 complete daily scenarios; 469 assets
 - Baseline: $n=2510$, $k=50$, uniform $q$
 - Targets are perturbed feature means, with feasibility checks
-- Original primal reference: CVXPY/CLARABEL
+- Independent primal benchmark: CVXPY/CLARABEL
 
 ```{python}
 #| label: fig-validation
@@ -460,7 +425,7 @@ _ = plot_standardization()
 empirical_takeaways("standardization")
 ```
 
-- The affine transformation preserves feasible posteriors and the calibrated solution while changing optimization geometry. Initial condition number: 207.1 → 97.1.
+- The affine transformation preserves feasible calibrated distributions and the calibrated solution while changing optimization geometry. Initial condition number: 207.1 → 97.1.
 - Exact Newton steps are invariant under invertible affine reparameterization in exact arithmetic with corresponding starts and compatible step selection. BFGS/trust-region methods, finite precision and stopping rules can be sensitive. Condition number alone does not explain runtime.
 
 ::: {.notes}
@@ -560,7 +525,7 @@ $$\text{reformulate}\;\longrightarrow\;\text{exploit covariance structure}\;\lon
 - Render from the project root:
 
 ```bash
-QUARTO_PYTHON=.venv/bin/python quarto render notebooks/qraft_stat243_slides.qmd
+QUARTO_PYTHON=.venv/bin/python quarto render notebooks/slides.qmd
 ```
 
-- Interactive Plotly sliders are embedded in the HTML and do not require a live kernel.
+- The interactive Plotly figures are embedded in the HTML and do not require a live kernel.

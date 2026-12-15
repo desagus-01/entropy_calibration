@@ -196,8 +196,8 @@ def plot_normalization():
     rs = evaluate(star)[1]
     assert abs(evaluate(star)[2]) < 1e-10
     fig = make_subplots(rows=1, cols=2, subplot_titles=("Scenario probabilities", "Reduced dual objective"), horizontal_spacing=.14)
-    fig.add_trace(go.Bar(x=b, y=q, name="p₁ · prior", marker_color=C['gray']),1,1)
-    fig.add_trace(go.Bar(x=b, y=p0, name="p₂(λ) · calibrated", marker_color=C['teal']),1,1)
+    fig.add_trace(go.Bar(x=b, y=q, name="q · reference", marker_color=C['gray']),1,1)
+    fig.add_trace(go.Bar(x=b, y=p0, name="p(λ) · calibrated", marker_color=C['teal']),1,1)
     fig.add_trace(go.Scatter(x=xs, y=curve, name="ρ(λ)", line=dict(color=C['blue'],width=3)),1,2)
     fig.add_trace(go.Scatter(x=[star], y=[rs], name="Newton optimum", mode="markers", marker=dict(color=C['teal'],size=12,symbol="diamond")),1,2)
     fig.add_trace(go.Scatter(x=[0.], y=[r0], name="Current λ", mode="markers", marker=dict(color=C['amber'],size=14)),1,2)
